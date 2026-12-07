@@ -1,0 +1,255 @@
+{
+  "explainVersion": "1",
+  "queryPlanner": {
+    "namespace": "benchmark.orders",
+    "parsedQuery": {
+      "$and": [
+        {
+          "payment.status": {
+            "$eq": "completed"
+          }
+        },
+        {
+          "timestamp": {
+            "$gte": "2026-01-01T00:00:00Z"
+          }
+        }
+      ]
+    },
+    "indexFilterSet": false,
+    "queryHash": "AC29B8A5",
+    "planCacheShapeHash": "AC29B8A5",
+    "planCacheKey": "371A0510",
+    "optimizationTimeMillis": 0,
+    "optimizationTimeMicros": 196,
+    "optimizedPipeline": true,
+    "maxIndexedOrSolutionsReached": false,
+    "maxIndexedAndSolutionsReached": false,
+    "maxScansToExplodeReached": false,
+    "prunedSimilarIndexes": false,
+    "winningPlan": {
+      "isCached": false,
+      "stage": "PROJECTION_DEFAULT",
+      "transformBy": {
+        "order_id": true,
+        "customer": {
+          "id": true
+        },
+        "payment": {
+          "totals": {
+            "total": true
+          }
+        },
+        "_id": false
+      },
+      "inputStage": {
+        "stage": "SORT",
+        "sortPattern": {
+          "payment.totals.total": -1,
+          "order_id": 1
+        },
+        "memLimit": 104857600,
+        "limitAmount": 1000,
+        "type": "simple",
+        "inputStage": {
+          "stage": "FETCH",
+          "filter": {
+            "payment.status": {
+              "$eq": "completed"
+            }
+          },
+          "nss": "benchmark.orders",
+          "inputStage": {
+            "stage": "IXSCAN",
+            "nss": "benchmark.orders",
+            "keyPattern": {
+              "timestamp": 1
+            },
+            "indexName": "idx_orders_timestamp",
+            "isMultiKey": false,
+            "multiKeyPaths": {
+              "timestamp": []
+            },
+            "isUnique": false,
+            "isSparse": false,
+            "isPartial": false,
+            "indexVersion": 2,
+            "direction": "forward",
+            "indexBounds": {
+              "timestamp": [
+                "[\"2026-01-01T00:00:00Z\", {})"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "rejectedPlans": []
+  },
+  "executionStats": {
+    "executionSuccess": true,
+    "nReturned": 1000,
+    "executionTimeMillis": 10036,
+    "executionTimeMicros": 10036166,
+    "totalKeysExamined": 250321,
+    "totalDocsExamined": 250321,
+    "executionStages": {
+      "isCached": false,
+      "stage": "PROJECTION_DEFAULT",
+      "nReturned": 1000,
+      "executionTimeMillisEstimate": 10005,
+      "works": 251323,
+      "advanced": 1000,
+      "needTime": 250322,
+      "needYield": 0,
+      "saveState": 433,
+      "restoreState": 433,
+      "isEOF": 1,
+      "transformBy": {
+        "order_id": true,
+        "customer": {
+          "id": true
+        },
+        "payment": {
+          "totals": {
+            "total": true
+          }
+        },
+        "_id": false
+      },
+      "peakTrackedMemBytes": 0,
+      "inputStage": {
+        "stage": "SORT",
+        "nReturned": 1000,
+        "executionTimeMillisEstimate": 10005,
+        "works": 251323,
+        "advanced": 1000,
+        "needTime": 250322,
+        "needYield": 0,
+        "saveState": 433,
+        "restoreState": 433,
+        "isEOF": 1,
+        "sortPattern": {
+          "payment.totals.total": -1,
+          "order_id": 1
+        },
+        "memLimit": 104857600,
+        "limitAmount": 1000,
+        "type": "simple",
+        "totalDataSizeSorted": 1247663,
+        "usedDisk": false,
+        "spills": 0,
+        "spilledRecords": 0,
+        "spilledBytes": 0,
+        "spilledDataStorageSize": 0,
+        "peakTrackedMemBytes": 1248464,
+        "inputStage": {
+          "stage": "FETCH",
+          "filter": {
+            "payment.status": {
+              "$eq": "completed"
+            }
+          },
+          "nReturned": 200274,
+          "executionTimeMillisEstimate": 9770,
+          "works": 250322,
+          "advanced": 200274,
+          "needTime": 50047,
+          "needYield": 0,
+          "saveState": 433,
+          "restoreState": 433,
+          "isEOF": 1,
+          "nss": "benchmark.orders",
+          "docsExamined": 250321,
+          "alreadyHasObj": 0,
+          "inputStage": {
+            "stage": "IXSCAN",
+            "nReturned": 250321,
+            "executionTimeMillisEstimate": 182,
+            "works": 250322,
+            "advanced": 250321,
+            "needTime": 0,
+            "needYield": 0,
+            "saveState": 433,
+            "restoreState": 433,
+            "isEOF": 1,
+            "nss": "benchmark.orders",
+            "keyPattern": {
+              "timestamp": 1
+            },
+            "indexName": "idx_orders_timestamp",
+            "isMultiKey": false,
+            "multiKeyPaths": {
+              "timestamp": []
+            },
+            "isUnique": false,
+            "isSparse": false,
+            "isPartial": false,
+            "indexVersion": 2,
+            "direction": "forward",
+            "indexBounds": {
+              "timestamp": [
+                "[\"2026-01-01T00:00:00Z\", {})"
+              ]
+            },
+            "keysExamined": 250321,
+            "seeks": 1,
+            "dupsTested": 0,
+            "dupsDropped": 0,
+            "peakTrackedMemBytes": 0
+          }
+        }
+      }
+    }
+  },
+  "queryShapeHash": "20CC09E47B64EEB0627ED6C6DFD15C17BBD89F1F0716AC40F8EC2C69071C3373",
+  "peakTrackedMemBytes": 1248464,
+  "command": {
+    "aggregate": "orders",
+    "pipeline": [
+      {
+        "$match": {
+          "payment.status": "completed",
+          "timestamp": {
+            "$gte": "2026-01-01T00:00:00Z"
+          }
+        }
+      },
+      {
+        "$sort": {
+          "payment.totals.total": -1,
+          "order_id": 1
+        }
+      },
+      {
+        "$limit": 1000
+      },
+      {
+        "$project": {
+          "_id": 0,
+          "order_id": 1,
+          "customer.id": 1,
+          "payment.totals.total": 1
+        }
+      }
+    ],
+    "cursor": {},
+    "allowDiskUse": false,
+    "comment": "eva02-plan-c-Q2_DISK_OFF",
+    "$db": "benchmark"
+  },
+  "serverInfo": {
+    "host": "368a2055cdf8",
+    "port": 27017,
+    "version": "9.0.8",
+    "gitVersion": "115a0fe2dcd8edd5bacd4557bd2e741a8e080665"
+  },
+  "serverParameters": {
+    "internalQueryFacetMaxOutputDocSizeBytes": 104857600,
+    "internalLookupStageIntermediateDocumentMaxSizeBytes": 104857600,
+    "internalQueryProhibitBlockingMergeOnMongoS": 0,
+    "internalQueryFrameworkControl": "trySbeRestricted",
+    "internalQueryPlannerIgnoreIndexWithCollationForRegex": 1
+  },
+  "ok": 1.0
+}

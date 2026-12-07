@@ -1,0 +1,196 @@
+{
+  "captured_at_utc": "2026-12-06T14:17:00.067322+00:00",
+  "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "architecture": "x86_64",
+  "logical_cpus_visible_to_wsl": 12,
+  "memory_bytes_visible_to_wsl": {
+    "MemTotal": 8165011456,
+    "MemAvailable": 6479433728
+  },
+  "cgroups_v2": true,
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "docker_version": "{\"Platform\":{\"Name\":\"Docker Desktop 4.101.0 (247714)\"},\"Version\":\"29.10.1\",\"ApiVersion\":\"1.57\",\"MinAPIVersion\":\"1.40\",\"Os\":\"linux\",\"Arch\":\"amd64\",\"Components\":[{\"Name\":\"Engine\",\"Version\":\"29.10.1\",\"Details\":{\"ApiVersion\":\"1.57\",\"Arch\":\"amd64\",\"BuildTime\":\"Tue Nov 24 19:44:43 2026\",\"Experimental\":\"false\",\"GitCommit\":\"54cd494\",\"GoVersion\":\"go1.27.4\",\"KernelVersion\":\"6.18.58.1-microsoft-standard-WSL2\",\"MinAPIVersion\":\"1.40\",\"Module\":\"github.com/moby/moby/v2\",\"ModuleVersion\":\"v2.0.0-beta.31+54cd494d0b39\",\"Os\":\"linux\"}},{\"Name\":\"containerd\",\"Version\":\"v2.4.2\",\"Details\":{\"GitCommit\":\"b7a25261e029d68978bbf290df0a62fc819b3c51\"}},{\"Name\":\"runc\",\"Version\":\"1.5.3\",\"Details\":{\"GitCommit\":\"v1.5.3-0-g46365c62\"}},{\"Name\":\"docker-init\",\"Version\":\"0.19.0\",\"Details\":{\"GitCommit\":\"de40ad0\"}}],\"GitCommit\":\"54cd494\",\"GoVersion\":\"go1.27.4\",\"KernelVersion\":\"6.18.58.1-microsoft-standard-WSL2\",\"BuildTime\":\"2026-11-24T19:44:43.000000000+00:00\"}",
+  "docker_compose_version": "5.8.1",
+  "dataset": {
+    "path": "data/orders.ndjson",
+    "records": 500000,
+    "seed": 20261205,
+    "sha256": "6f4b12211b37e449b686c6990211b7f7d25eb624f4624cb7129ecde1595ea3d2",
+    "items_per_order": 3,
+    "q2_matching_orders": 200274,
+    "q2_selectivity": 0.400548,
+    "timestamp_start_utc": "2025-01-01T00:00:00Z",
+    "timestamp_end_exclusive_utc": "2027-01-01T00:00:00Z"
+  },
+  "matrix": {
+    "cells": 54,
+    "repetitions": 3,
+    "rows": 162,
+    "query_variants": {
+      "mongodb": [
+        "Q1",
+        "Q2_DISK_OFF",
+        "Q2_DISK_ON"
+      ],
+      "postgresql": [
+        "Q1",
+        "Q2_WM4MB",
+        "Q2_WM64MB"
+      ]
+    }
+  },
+  "measurement_protocol_seconds": {
+    "warmup": 60,
+    "measurement": 300,
+    "cooldown": 60
+  },
+  "profile_resource_targets": {
+    "a": {
+      "name": "PROFILE_A_BASELINE",
+      "cpus": 4.0,
+      "memory_mb": 4096
+    },
+    "b": {
+      "name": "PROFILE_B_MEDIUM",
+      "cpus": 2.0,
+      "memory_mb": 2048
+    },
+    "c": {
+      "name": "PROFILE_C_SEVERE",
+      "cpus": 1.0,
+      "memory_mb": 1024
+    }
+  },
+  "engines": {
+    "mongodb": "mongo:9.0.8",
+    "postgresql": "postgres:18.7"
+  },
+  "telemetry_images": {
+    "prometheus": "prom/prometheus:v3.15.1",
+    "cadvisor": "ghcr.io/google/cadvisor:v0.61.1",
+    "node_exporter": "prom/node-exporter:v1.13.1"
+  },
+  "effective_containers": {
+    "postgresql-a": {
+      "image": "postgres:18.7",
+      "repo_digests": [
+        "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+      ],
+      "memory_limit_bytes": 4294967296,
+      "memory_swap_limit_bytes": 4294967296,
+      "memory_swappiness": null,
+      "nano_cpus": 4000000000,
+      "oom_kill_disable": null,
+      "engine_settings": {
+        "effective_cache_size": {
+          "setting": "524288",
+          "unit": "8kB"
+        },
+        "shared_buffers": {
+          "setting": "16384",
+          "unit": "8kB"
+        },
+        "temp_file_limit": {
+          "setting": "-1",
+          "unit": "kB"
+        },
+        "work_mem": {
+          "setting": "4096",
+          "unit": "kB"
+        },
+        "version": "18.7 (Debian 18.7-1.pgdg13+5)"
+      }
+    },
+    "mongodb-b": {
+      "image": "mongo:9.0.8",
+      "repo_digests": [
+        "mongo@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b"
+      ],
+      "memory_limit_bytes": 2147483648,
+      "memory_swap_limit_bytes": 2147483648,
+      "memory_swappiness": null,
+      "nano_cpus": 2000000000,
+      "oom_kill_disable": null,
+      "engine_settings": {
+        "version": "9.0.8",
+        "wiredtiger_cache_max_bytes": 536870912
+      }
+    },
+    "postgresql-b": {
+      "image": "postgres:18.7",
+      "repo_digests": [
+        "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+      ],
+      "memory_limit_bytes": 2147483648,
+      "memory_swap_limit_bytes": 2147483648,
+      "memory_swappiness": null,
+      "nano_cpus": 2000000000,
+      "oom_kill_disable": null,
+      "engine_settings": {
+        "effective_cache_size": {
+          "setting": "524288",
+          "unit": "8kB"
+        },
+        "shared_buffers": {
+          "setting": "16384",
+          "unit": "8kB"
+        },
+        "temp_file_limit": {
+          "setting": "-1",
+          "unit": "kB"
+        },
+        "work_mem": {
+          "setting": "4096",
+          "unit": "kB"
+        },
+        "version": "18.7 (Debian 18.7-1.pgdg13+5)"
+      }
+    },
+    "mongodb-c": {
+      "image": "mongo:9.0.8",
+      "repo_digests": [
+        "mongo@sha256:f3ab7aaf2a3e69494655e418eb450569a0bb6a1a913c3dc624245a0000bfaf4b"
+      ],
+      "memory_limit_bytes": 1073741824,
+      "memory_swap_limit_bytes": 1073741824,
+      "memory_swappiness": null,
+      "nano_cpus": 1000000000,
+      "oom_kill_disable": null,
+      "engine_settings": {
+        "version": "9.0.8",
+        "wiredtiger_cache_max_bytes": 268435456
+      }
+    },
+    "postgresql-c": {
+      "image": "postgres:18.7",
+      "repo_digests": [
+        "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+      ],
+      "memory_limit_bytes": 1073741824,
+      "memory_swap_limit_bytes": 1073741824,
+      "memory_swappiness": null,
+      "nano_cpus": 1000000000,
+      "oom_kill_disable": null,
+      "engine_settings": {
+        "effective_cache_size": {
+          "setting": "524288",
+          "unit": "8kB"
+        },
+        "shared_buffers": {
+          "setting": "16384",
+          "unit": "8kB"
+        },
+        "temp_file_limit": {
+          "setting": "-1",
+          "unit": "kB"
+        },
+        "work_mem": {
+          "setting": "4096",
+          "unit": "kB"
+        },
+        "version": "18.7 (Debian 18.7-1.pgdg13+5)"
+      }
+    }
+  }
+}

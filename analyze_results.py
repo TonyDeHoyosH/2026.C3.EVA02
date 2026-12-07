@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Validate results and build the seven-section report plus SVG charts."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import statistics
+from collections import Counter, defaultdict
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from dotenv import load_dotenv
+
+from check_spec import validate
+from results_io import PROFILE_SLUGS, key_for, read_rows
+
+ROOT = Path(__file__).resolve().parent
+load_dotenv(ROOT / ".env")
+METRICS = (
+    "throughput_qps", "latency_p50_ms", "latency_p95_ms", "latency_p99_ms",
+    "cpu_throttled_seconds", "max_rss_mb",
+)
+VALID_METRIC_STATUSES = {"ok", "spill"}
+
+
+def number(value):
+    try:
+        return float(value) if value not in (None, "") else None
+    except ValueError:
+        return None
+
+
+def med(values):
+    observed = [value for value in values if value is not None]
+    return statistics.median(observed) if observed else None
+
+
+def grouped_medians(rows):
+    groups = defaultdict(list)
+    for row in rows:
+        key = (row["engine"], row["profile"], row["query_id"], int(row["concurrency"]))
+        groups[key].append(row)
+    result = {}
+    for key, group in groups.items():
+        valid = [row for row in group if row["status"] in VALID_METRIC_STATUSES]
+        result[key] = {metric: med([number(row[metric]) for row in valid]) for metric in METRICS}
+        result[key]["statuses"] = Counter(row["status"] for row in group)
+    return result
+
+
+def walk_dicts(value):
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from walk_dicts(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk_dicts(child)
+
+
+def summarize_plan(path: Path) -> str:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        objects = list(walk_dicts(payload))
+        if path.name.startswith("mongodb-"):
+            stats = next((obj for obj in objects if "totalDocsExamined" in obj and "nReturned" in obj), {})
+            stages = sorted({str(obj["stage"]) for obj in objects if "stage" in obj})
+            used_disk = any(obj.get("usedDisk") is True for obj in objects)
+            return (f"`{path.name}`: {stats.get('executionTimeMillis', 'n/d')} ms, "
+                    f"{stats.get('totalDocsExamined', 'n/d')} documentos examinados, "
+                    f"{stats.get('nReturned', 'n/d')} devueltos, spill={str(used_disk).lower()}, "
+                    f"etapas {', '.join(stages) if stages else 'n/d'}.")
+        root = next((obj for obj in objects if "Node Type" in obj), {})
+        nodes = sorted({str(obj["Node Type"]) for obj in objects if "Node Type" in obj})
+        return (f"`{path.name}`: nodo raíz {root.get('Node Type', 'n/d')}, "
+                f"{root.get('Actual Total Time', 'n/d')} ms, filas {root.get('Actual Rows', 'n/d')}, "
+                f"temp leído/escrito {root.get('Temp Read Blocks', 'n/d')}/{root.get('Temp Written Blocks', 'n/d')} bloques; "
+                f"nodos {', '.join(nodes) if nodes else 'n/d'}.")
+    except (OSError, json.JSONDecodeError) as exc:
+        return f"`{path.name}`: no se pudo interpretar ({type(exc).__name__}: {exc})."
+
+
+def save_charts(rows, figures: Path):
+    figures.mkdir(parents=True, exist_ok=True)
+    rows = [row for row in rows if row["status"] in VALID_METRIC_STATUSES]
+    palette = {"mongodb": "#157a6e", "postgresql": "#bd5b24"}
+    line_styles = {"PROFILE_A_BASELINE": "-", "PROFILE_B_MEDIUM": "--", "PROFILE_C_SEVERE": ":"}
+    queries = sorted({row["query_id"] for row in rows})
+
+    fig, axes = plt.subplots(1, max(1, len(queries)), figsize=(7 * max(1, len(queries)), 5), squeeze=False)
+    for ax, query_id in zip(axes[0], queries):
+        for engine in ("mongodb", "postgresql"):
+            for profile in PROFILE_SLUGS.values():
+                points = []
+                for concurrency in (1, 10, 50):
+                    values = [number(row["latency_p99_ms"]) for row in rows
+                              if row["engine"] == engine and row["profile"] == profile
+                              and row["query_id"] == query_id and int(row["concurrency"]) == concurrency]
+                    value = med(values)
+                    if value is not None:
+                        points.append((concurrency, value))
+                if points:
+                    ax.plot([x for x, _ in points], [y for _, y in points], marker="o",
+                            color=palette[engine], linestyle=line_styles[profile],
+                            label=f"{engine} / {profile.replace('PROFILE_', '')}")
+        ax.set_title(f"P99 por concurrencia · {query_id}")
+        ax.set_xlabel("Concurrencia (clientes)")
+        ax.set_ylabel("Latencia P99 (ms)")
+        ax.set_xticks((1, 10, 50))
+        ax.grid(True, alpha=0.25)
+        ax.legend(fontsize=7)
+    fig.tight_layout()
+    fig.savefig(figures / "p99-vs-concurrency.svg", format="svg")
+    fig.savefig(figures / "p99-vs-concurrency.png", dpi=170)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for engine in ("mongodb", "postgresql"):
+        xs, ys = [], []
+        for row in rows:
+            if row["engine"] == engine:
+                x, y = number(row["throughput_qps"]), number(row["cpu_throttled_seconds"])
+                if x is not None and y is not None:
+                    xs.append(x)
+                    ys.append(y)
+        ax.scatter(xs, ys, alpha=0.65, color=palette[engine], label=engine)
+    ax.set_title("Throttling CFS frente a throughput")
+    ax.set_xlabel("Throughput (queries/s)")
+    ax.set_ylabel("CPU CFS throttled (s por corrida)")
+    ax.grid(True, alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(figures / "throttling-vs-qps.svg", format="svg")
+    fig.savefig(figures / "throttling-vs-qps.png", dpi=170)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(8, 5))
+    for engine in ("mongodb", "postgresql"):
+        for query_id in queries:
+            points = []
+            for concurrency in (1, 10, 50):
+                values = [number(row["max_rss_mb"]) for row in rows if row["engine"] == engine
+                          and row["query_id"] == query_id and int(row["concurrency"]) == concurrency]
+                value = med(values)
+                if value is not None:
+                    points.append((concurrency, value))
+            if points:
+                ax.plot([x for x, _ in points], [y for _, y in points], marker="o",
+                        color=palette[engine], linestyle="-" if query_id == "Q1" else "--",
+                        label=f"{engine} / {query_id}")
+    ax.set_title("RSS máximo frente a concurrencia")
+    ax.set_xlabel("Concurrencia (clientes)")
+    ax.set_ylabel("RSS máximo (MiB)")
+    ax.set_xticks((1, 10, 50))
+    ax.grid(True, alpha=0.25)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(figures / "rss-vs-concurrency.svg", format="svg")
+    fig.savefig(figures / "rss-vs-concurrency.png", dpi=170)
+    plt.close(fig)
+
+
+def load_extra(path: Path):
+    if not path.exists():
+        return []
+    with path.open("r", newline="", encoding="utf-8") as stream:
+        return list(csv.DictReader(stream))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--csv", type=Path, default=ROOT / "results" / "benchmark_results.csv")
+    parser.add_argument("--metadata", type=Path, default=ROOT / "results" / "run_metadata.json")
+    parser.add_argument("--extra-csv", type=Path, default=ROOT / "results" / "extra_metrics.csv")
+    parser.add_argument("--out", type=Path, default=ROOT / "results" / "reports" / "final-report.md")
+    args = parser.parse_args()
+    csv_path = args.csv if args.csv.is_absolute() else ROOT / args.csv
+    errors = validate(csv_path)
+    if errors:
+        raise SystemExit("CSV validation failed: " + "; ".join(errors))
+    rows = read_rows(csv_path)
+    valid_rows = [row for row in rows if row["status"] in VALID_METRIC_STATUSES]
+    metadata_path = args.metadata if args.metadata.is_absolute() else ROOT / args.metadata
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8")) if metadata_path.exists() else {}
+    extra_path = args.extra_csv if args.extra_csv.is_absolute() else ROOT / args.extra_csv
+    valid_keys = {key_for(row) for row in valid_rows}
+    extra = [row for row in load_extra(extra_path) if (
+        row["engine"], row["profile"], row["query_id"], row["concurrency"], row["run_number"]
+    ) in valid_keys]
+    out_path = args.out if args.out.is_absolute() else ROOT / args.out
+    figures = ROOT / "results" / "figures"
+    save_charts(rows, figures)
+    grouped = grouped_medians(rows)
+    statuses = Counter(row["status"] for row in rows)
+    by_engine = {engine: Counter(row["status"] for row in rows if row["engine"] == engine) for engine in ("mongodb", "postgresql")}
+    plan_dir = ROOT / "results" / "plans"
+    plan_files = sorted(path.name for path in plan_dir.glob("*.json") if path.name != "manifest.json") if plan_dir.exists() else []
+    plan_summaries = [summarize_plan(plan_dir / name) for name in plan_files]
+    extra_cpu = [number(row.get("cpu_seconds_per_1000_documents")) for row in extra]
+    extra_rss = [number(row.get("rss_mb_per_1000_corpus_documents")) for row in extra]
+    spill = Counter(row["disk_spill"] or "unknown" for row in rows)
+    images = metadata.get("engines", {})
+    host = metadata.get("os", "not captured")
+    kernel = metadata.get("kernel", "not captured")
+
+    lines = [
+        "# Informe de métricas: MongoDB frente a PostgreSQL JSONB",
+        "",
+        "## 1. Especificaciones del host y del entorno Docker",
+        "",
+        f"- Host visible desde WSL: `{host}`; kernel `{kernel}`.",
+        f"- CPU lógico visible: {metadata.get('logical_cpus_visible_to_wsl', 'not captured')}; memoria: `{metadata.get('memory_bytes_visible_to_wsl', 'not captured')}`.",
+        f"- Motores declarados: MongoDB `{images.get('mongodb', 'not captured')}` y PostgreSQL `{images.get('postgresql', 'not captured')}`.",
+        f"- Perfiles efectivos registrados: {len(metadata.get('effective_containers', {}))} contenedores.",
+        f"- Dataset: {metadata.get('dataset', {}).get('records', 'not captured')} órdenes; SHA-256 `{metadata.get('dataset', {}).get('sha256', 'not captured')}`.",
+        "",
+        "## 2. Método de medición y verificación del baseline",
+        "",
+        "Se usaron órdenes sintéticas determinísticas, las mismas consultas en ambos motores, tres perfiles de CPU/memoria y concurrencias de 1, 10 y 50. Cada celda tuvo tres repeticiones. Q2 se separó en `query_id` para distinguir allowDiskUse/work_mem sin cambiar las columnas del CSV.",
+        "",
+        f"La matriz completa tiene {len(rows)} filas (54 celdas × 3 repeticiones). El ciclo fue flush de caché, warmup {metadata.get('measurement_protocol_seconds', {}).get('warmup', 'not captured')} s, medición {metadata.get('measurement_protocol_seconds', {}).get('measurement', 'not captured')} s y cooldown {metadata.get('measurement_protocol_seconds', {}).get('cooldown', 'not captured')} s.",
+        "El generador, runner y validador se conservan en este repositorio; el CSV de métricas permanece en el esquema fijo de 14 columnas.",
+        "",
+        "## 3. Resultados consolidados",
+        "",
+        f"Estados de corrida: `{dict(statuses)}`. Spill observado: `{dict(spill)}`.",
+        f"Muestras válidas para resumir rendimiento (`ok` o `spill`): {len(valid_rows)} de {len(rows)}. Las demás quedan fuera de medianas y gráficas.",
+        "",
+        "| Motor | Corridas | ok | spill | oom | error | Mediana QPS | Mediana P95 (ms) | Mediana P99 (ms) |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for engine in ("mongodb", "postgresql"):
+        engine_rows = [row for row in rows if row["engine"] == engine]
+        valid_engine_rows = [row for row in engine_rows if row["status"] in VALID_METRIC_STATUSES]
+        qps = med([number(row["throughput_qps"]) for row in valid_engine_rows])
+        p95 = med([number(row["latency_p95_ms"]) for row in valid_engine_rows])
+        p99 = med([number(row["latency_p99_ms"]) for row in valid_engine_rows])
+        counts = by_engine[engine]
+        lines.append(f"| {engine} | {len(engine_rows)} | {counts['ok']} | {counts['spill']} | {counts['oom']} | {counts['error']} | {qps if qps is not None else 'not observed'} | {p95 if p95 is not None else 'not observed'} | {p99 if p99 is not None else 'not observed'} |")
+    lines += [
+        "",
+        "Las tablas y figuras describen solo valores capturados. Los errores se cuentan por separado y no se convierten en ceros ni en éxitos.",
+        "Medianas y gráficas usan únicamente corridas con `status=ok` o `status=spill`; las corridas `error` y `oom` quedan en los conteos de estado, fuera de comparaciones de rendimiento.",
+        "",
+        "## 4. Análisis gráfico",
+        "",
+        "### P99 frente a concurrencia",
+        "",
+        "![P99 vs concurrencia](../figures/p99-vs-concurrency.svg)",
+        "",
+        "### Throttling frente a throughput",
+        "",
+        "![Throttling vs QPS](../figures/throttling-vs-qps.svg)",
+        "",
+        "### RSS frente a concurrencia",
+        "",
+        "![RSS vs concurrencia](../figures/rss-vs-concurrency.svg)",
+        "",
+        "## 5. Planes de ejecución",
+        "",
+        "Los planes se ejecutan fuera de las ventanas medidas y son evidencia diagnóstica; sus tiempos no se mezclan con las métricas de la matriz.",
+        *(plan_summaries if plan_summaries else ["No hay planes capturados. Ejecutar `python3 capture_plans.py --profiles a c`."]),
+        "",
+        "## 6. Interpretación de M1, M2 y M3",
+        "",
+        "### M1. Latencia bajo límites",
+        "",
+        "Comparar P95/P99 por motor manteniendo fija consulta, perfil y concurrencia. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.",
+        "",
+        "| Motor | Perfil | Query | Clientes | QPS mediana | P95 ms | P99 ms | Estado de repeticiones |",
+        "|---|---|---|---:|---:|---:|---:|---|",
+    ]
+    for (engine, profile, query_id, concurrency), values in sorted(grouped.items()):
+        counts = ", ".join(f"{status}:{count}" for status, count in values["statuses"].items())
+        lines.append(f"| {engine} | {profile} | {query_id} | {concurrency} | {values['throughput_qps'] if values['throughput_qps'] is not None else '—'} | {values['latency_p95_ms'] if values['latency_p95_ms'] is not None else '—'} | {values['latency_p99_ms'] if values['latency_p99_ms'] is not None else '—'} | {counts} |")
+    lines += [
+        "",
+        "### M2. Buffers, spill y OOM",
+        "",
+        f"El CSV contiene `{dict(spill)}` valores de `disk_spill`. `status=oom` se usa para el OOMKill del contenedor; no se infiere OOM a partir de una consulta lenta.",
+        f"Hay {statuses['error']} corridas `error` y {statuses['oom']} corridas `oom`; consulta `logs/execution.log` para los detalles y evita usarlas como muestras de latencia o QPS.",
+        "",
+        "### M3. Recursos por cada 1,000 documentos",
+        "",
+        f"Se definió un documento procesado como una orden fuente que cumple el filtro inicial de la consulta: Q1 usa el corpus completo ({metadata.get('dataset', {}).get('records', 'not captured')} órdenes); Q2 usa el conteo reproducible del filtro de estado/fecha ({metadata.get('dataset', {}).get('q2_matching_orders', 'not captured')}). El archivo auxiliar registra CPU/consulta y RSS normalizados. Mediana CPU-segundos/1,000: {med(extra_cpu) if med(extra_cpu) is not None else 'not observed'}; mediana RSS-MiB/1,000 órdenes del corpus: {med(extra_rss) if med(extra_rss) is not None else 'not observed'}.",
+        "La normalización de RSS expresa el pico residente respecto al tamaño de la población consultada; no representa bytes asignados a cada orden.",
+        "",
+        "## 7. Recomendaciones técnicas para despliegues documentales en la nube",
+        "",
+        "1. Interpretar latencia y QPS solo junto al estado, cobertura de telemetría y evidencia de spill de cada repetición.",
+        "2. Considerar los resultados de este host como comparativos del entorno medido; repetir en hardware aislado antes de dimensionar producción.",
+        "3. Mantener imágenes, semilla, SHA-256 del dataset, límites efectivos y planes junto con el CSV para conservar reproducibilidad.",
+        "",
+        "## Artefactos de trazabilidad",
+        "",
+        f"- CSV de matriz: `{csv_path.name}`.",
+        f"- Métricas auxiliares M3: `{extra_path.name}` (si está presente).",
+        "- Metadatos: `run_metadata.json`; ejecución: `logs/execution.log`.",
+        "- Planes: `plans/`; figuras SVG: `figures/`.",
+        "",
+    ]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(lines), encoding="utf-8")
+    print(f"Report written: {out_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

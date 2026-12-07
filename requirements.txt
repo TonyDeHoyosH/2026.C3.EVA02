@@ -1,0 +1,5 @@
+pymongo==4.15.5
+psycopg[binary]==3.3.2
+numpy==2.3.5
+matplotlib==3.10.8
+python-dotenv==1.2.1

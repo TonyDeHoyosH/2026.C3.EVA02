@@ -1,0 +1,293 @@
+[
+  {
+    "Plan": {
+      "Node Type": "Limit",
+      "Parallel Aware": false,
+      "Async Capable": false,
+      "Startup Cost": 102135.61,
+      "Total Cost": 102252.08,
+      "Plan Rows": 1000,
+      "Plan Width": 96,
+      "Actual Startup Time": 431.567,
+      "Actual Total Time": 448.353,
+      "Actual Rows": 1000.0,
+      "Actual Loops": 1,
+      "Disabled": false,
+      "Output": [
+        "((data ->> 'order_id'::text))",
+        "(((data -> 'customer'::text) ->> 'id'::text))",
+        "(((((data -> 'payment'::text) -> 'totals'::text) ->> 'total'::text))::numeric)"
+      ],
+      "Shared Hit Blocks": 654,
+      "Shared Read Blocks": 95852,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0,
+      "Plans": [
+        {
+          "Node Type": "Gather Merge",
+          "Parent Relationship": "Outer",
+          "Parallel Aware": false,
+          "Async Capable": false,
+          "Startup Cost": 102135.61,
+          "Total Cost": 102278.16,
+          "Plan Rows": 1224,
+          "Plan Width": 96,
+          "Actual Startup Time": 425.732,
+          "Actual Total Time": 442.3,
+          "Actual Rows": 1000.0,
+          "Actual Loops": 1,
+          "Disabled": false,
+          "Output": [
+            "((data ->> 'order_id'::text))",
+            "(((data -> 'customer'::text) ->> 'id'::text))",
+            "(((((data -> 'payment'::text) -> 'totals'::text) ->> 'total'::text))::numeric)"
+          ],
+          "Workers Planned": 2,
+          "Workers Launched": 2,
+          "Shared Hit Blocks": 654,
+          "Shared Read Blocks": 95852,
+          "Shared Dirtied Blocks": 0,
+          "Shared Written Blocks": 0,
+          "Local Hit Blocks": 0,
+          "Local Read Blocks": 0,
+          "Local Dirtied Blocks": 0,
+          "Local Written Blocks": 0,
+          "Temp Read Blocks": 0,
+          "Temp Written Blocks": 0,
+          "Plans": [
+            {
+              "Node Type": "Sort",
+              "Parent Relationship": "Outer",
+              "Parallel Aware": false,
+              "Async Capable": false,
+              "Startup Cost": 101135.59,
+              "Total Cost": 101136.86,
+              "Plan Rows": 510,
+              "Plan Width": 96,
+              "Actual Startup Time": 403.666,
+              "Actual Total Time": 403.825,
+              "Actual Rows": 657.33,
+              "Actual Loops": 3,
+              "Disabled": false,
+              "Output": [
+                "((data ->> 'order_id'::text))",
+                "(((data -> 'customer'::text) ->> 'id'::text))",
+                "(((((data -> 'payment'::text) -> 'totals'::text) ->> 'total'::text))::numeric)"
+              ],
+              "Sort Key": [
+                "(((((orders.data -> 'payment'::text) -> 'totals'::text) ->> 'total'::text))::numeric) DESC",
+                "((orders.data ->> 'order_id'::text))"
+              ],
+              "Sort Method": "top-N heapsort",
+              "Sort Space Used": 271,
+              "Sort Space Type": "Memory",
+              "Shared Hit Blocks": 654,
+              "Shared Read Blocks": 95852,
+              "Shared Dirtied Blocks": 0,
+              "Shared Written Blocks": 0,
+              "Local Hit Blocks": 0,
+              "Local Read Blocks": 0,
+              "Local Dirtied Blocks": 0,
+              "Local Written Blocks": 0,
+              "Temp Read Blocks": 0,
+              "Temp Written Blocks": 0,
+              "Workers": [
+                {
+                  "Worker Number": 0,
+                  "Actual Startup Time": 391.635,
+                  "Actual Total Time": 391.827,
+                  "Actual Rows": 733.0,
+                  "Actual Loops": 1,
+                  "Sort Method": "top-N heapsort",
+                  "Sort Space Used": 273,
+                  "Sort Space Type": "Memory",
+                  "JIT": {
+                    "Functions": 4,
+                    "Options": {
+                      "Inlining": false,
+                      "Optimization": false,
+                      "Expressions": true,
+                      "Deforming": true
+                    },
+                    "Timing": {
+                      "Generation": {
+                        "Deform": 0.184,
+                        "Total": 0.711
+                      },
+                      "Inlining": 0.0,
+                      "Optimization": 0.544,
+                      "Emission": 11.281,
+                      "Total": 12.536
+                    }
+                  },
+                  "Shared Hit Blocks": 194,
+                  "Shared Read Blocks": 27192,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                },
+                {
+                  "Worker Number": 1,
+                  "Actual Startup Time": 394.301,
+                  "Actual Total Time": 394.485,
+                  "Actual Rows": 879.0,
+                  "Actual Loops": 1,
+                  "Sort Method": "top-N heapsort",
+                  "Sort Space Used": 273,
+                  "Sort Space Type": "Memory",
+                  "JIT": {
+                    "Functions": 4,
+                    "Options": {
+                      "Inlining": false,
+                      "Optimization": false,
+                      "Expressions": true,
+                      "Deforming": true
+                    },
+                    "Timing": {
+                      "Generation": {
+                        "Deform": 0.149,
+                        "Total": 0.735
+                      },
+                      "Inlining": 0.0,
+                      "Optimization": 0.585,
+                      "Emission": 9.339,
+                      "Total": 10.659
+                    }
+                  },
+                  "Shared Hit Blocks": 311,
+                  "Shared Read Blocks": 35354,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0
+                }
+              ],
+              "Plans": [
+                {
+                  "Node Type": "Seq Scan",
+                  "Parent Relationship": "Outer",
+                  "Parallel Aware": true,
+                  "Async Capable": false,
+                  "Relation Name": "orders",
+                  "Schema": "public",
+                  "Alias": "orders",
+                  "Startup Cost": 0.0,
+                  "Total Cost": 101112.65,
+                  "Plan Rows": 510,
+                  "Plan Width": 96,
+                  "Actual Startup Time": 7.851,
+                  "Actual Total Time": 353.374,
+                  "Actual Rows": 66758.0,
+                  "Actual Loops": 3,
+                  "Disabled": false,
+                  "Output": [
+                    "(data ->> 'order_id'::text)",
+                    "((data -> 'customer'::text) ->> 'id'::text)",
+                    "((((data -> 'payment'::text) -> 'totals'::text) ->> 'total'::text))::numeric"
+                  ],
+                  "Filter": "(((orders.data ->> 'timestamp'::text) >= '2026-01-01T00:00:00Z'::text) AND (((orders.data -> 'payment'::text) ->> 'status'::text) = 'completed'::text))",
+                  "Rows Removed by Filter": 99909,
+                  "Shared Hit Blocks": 564,
+                  "Shared Read Blocks": 95852,
+                  "Shared Dirtied Blocks": 0,
+                  "Shared Written Blocks": 0,
+                  "Local Hit Blocks": 0,
+                  "Local Read Blocks": 0,
+                  "Local Dirtied Blocks": 0,
+                  "Local Written Blocks": 0,
+                  "Temp Read Blocks": 0,
+                  "Temp Written Blocks": 0,
+                  "Workers": [
+                    {
+                      "Worker Number": 0,
+                      "Actual Startup Time": 12.375,
+                      "Actual Total Time": 348.11,
+                      "Actual Rows": 57068.0,
+                      "Actual Loops": 1,
+                      "Shared Hit Blocks": 149,
+                      "Shared Read Blocks": 27192,
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Dirtied Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0
+                    },
+                    {
+                      "Worker Number": 1,
+                      "Actual Startup Time": 10.753,
+                      "Actual Total Time": 335.155,
+                      "Actual Rows": 73851.0,
+                      "Actual Loops": 1,
+                      "Shared Hit Blocks": 266,
+                      "Shared Read Blocks": 35354,
+                      "Shared Dirtied Blocks": 0,
+                      "Shared Written Blocks": 0,
+                      "Local Hit Blocks": 0,
+                      "Local Read Blocks": 0,
+                      "Local Dirtied Blocks": 0,
+                      "Local Written Blocks": 0,
+                      "Temp Read Blocks": 0,
+                      "Temp Written Blocks": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "Planning": {
+      "Shared Hit Blocks": 120,
+      "Shared Read Blocks": 0,
+      "Shared Dirtied Blocks": 0,
+      "Shared Written Blocks": 0,
+      "Local Hit Blocks": 0,
+      "Local Read Blocks": 0,
+      "Local Dirtied Blocks": 0,
+      "Local Written Blocks": 0,
+      "Temp Read Blocks": 0,
+      "Temp Written Blocks": 0
+    },
+    "Planning Time": 0.604,
+    "Triggers": [],
+    "JIT": {
+      "Functions": 13,
+      "Options": {
+        "Inlining": false,
+        "Optimization": false,
+        "Expressions": true,
+        "Deforming": true
+      },
+      "Timing": {
+        "Generation": {
+          "Deform": 0.433,
+          "Total": 1.918
+        },
+        "Inlining": 0.0,
+        "Optimization": 1.444,
+        "Emission": 26.152,
+        "Total": 29.514
+      }
+    },
+    "Execution Time": 469.726
+  }
+]

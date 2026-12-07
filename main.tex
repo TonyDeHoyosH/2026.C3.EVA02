@@ -1,0 +1,167 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage{tgheros,tgpagella}
+\usepackage[scaled=0.84]{DejaVuSansMono}
+\renewcommand{\familydefault}{\sfdefault}
+\newcommand{\serif}{\fontfamily{qpl}\selectfont}
+\usepackage[a4paper,top=2.4cm,bottom=2.4cm,left=1.7cm,right=1.7cm]{geometry}
+\usepackage{xcolor,colortbl,tabularx,array,enumitem,titlesec,fancyhdr,lastpage,fvextra,graphicx,float,subcaption}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+\definecolor{ink}{HTML}{1F1E1D}\definecolor{muted}{HTML}{4E4D48}\definecolor{faint}{HTML}{8A8983}\definecolor{surface}{HTML}{F3F2ED}\definecolor{border}{HTML}{EEEDE9}
+\color{ink}\linespread{1.16}\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{\fontsize{7.5}{9}\selectfont\color{faint} EVA02 | Bases de Datos}\fancyhead[R]{\fontsize{7.5}{9}\selectfont\color{faint} Antonio De Hoyos Hernández}\fancyfoot[R]{\fontsize{7.5}{9}\selectfont\color{faint} Página \thepage{} de \pageref{LastPage}}\renewcommand{\headrulewidth}{0pt}
+\titleclass{\section}{top}\titleformat{\section}{\serif\fontsize{17}{21}\selectfont}{\thesection.}{0.4em}{}\titleformat{\subsection}{\serif\fontsize{12.5}{16}\selectfont}{\thesubsection}{0.5em}{}
+\setlist{itemsep=3pt,topsep=3pt,parsep=0pt}\newcolumntype{Y}{>{\raggedright\arraybackslash}X}\newcolumntype{B}[1]{>{\bfseries\raggedright\arraybackslash}p{#1}}
+\newcommand{\evid}[2]{\begin{subfigure}[b]{0.47\textwidth}\centering\IfFileExists{#1}{\includegraphics[width=\linewidth]{#1}}{\fcolorbox{border}{surface}{\parbox[c][3cm][c]{0.94\linewidth}{\centering\color{faint}Figura pendiente}}}\caption{#2}\end{subfigure}}
+\begin{document}
+\thispagestyle{empty}
+\noindent{\setlength{\fboxsep}{0pt}\colorbox{surface}{\parbox{\linewidth}{\vspace{14pt}\centering\color{ink}\large\bfseries Reporte de Práctica de Laboratorio\\[4pt]\normalsize\mdseries\color{muted} Bases de Datos\vspace{14pt}}}}
+\vspace{1cm}
+\begin{center}
+{\serif\fontsize{25}{31}\selectfont Evaluación de MongoDB y PostgreSQL JSONB}\\[0.5em]
+{\serif\fontsize{14}{18}\selectfont\color{muted} Consultas sobre órdenes sintéticas bajo límites de recursos}
+\vspace{0.5cm}{\color{border}\rule{0.55\linewidth}{0.8pt}}\vspace{0.5cm}
+\begin{tabular}{rl}
+\textbf{Alumno:}&Antonio De Hoyos Hernández\\
+\textbf{Matrícula:}&No indicada en los archivos disponibles\\
+\textbf{Práctica:}&EVA02\\
+\textbf{Herramientas:}&MongoDB 9.0.8 | PostgreSQL 18.7 | Docker\\
+\textbf{Fecha:}&\today
+\end{tabular}
+\begin{tcolorbox}[colback=surface,colframe=border,boxrule=1pt,arc=4pt,width=\linewidth]
+\centering\small\textbf{Resumen de Resultados}\\
+\begin{tabular}{lcc}Indicador&Valor&Lectura\\\hline
+Matriz ejecutada&162/162&Completa\\
+Muestras utilizables&33/162&Cobertura limitada\\
+OOM&42/162&PostgreSQL B/C\\
+Error&87/162&Requieren diagnóstico\\\end{tabular}
+\end{tcolorbox}
+\end{center}\vfill
+\begin{center}\small\color{muted}Python | Docker Compose | Prometheus | WSL2\end{center}
+\newpage\tableofcontents\newpage
+
+\section{Objetivo de la Práctica}
+Comparar MongoDB y PostgreSQL JSONB sobre 500\,000 órdenes sintéticas determinísticas. Se estudian latencia, throughput, CPU, memoria, spill y estabilidad al cambiar consultas, concurrencia y límites de recursos. Q1 desanida artículos, filtra precios mayores a 50 y agrega ingresos por país y categoría. Q2 filtra órdenes completadas desde 2026, ordena por total y devuelve el Top 1000. Se probaron tres perfiles de recursos, concurrencias 1/10/50 y tres repeticiones por celda.
+
+La matriz está completa, pero solo 33 de 162 corridas son utilizables para rendimiento. Se distinguen mediciones válidas, spill, errores y OOM; no se infiere un ganador global.
+
+\section{Comandos de Instalación y Preparación del Entorno}
+Entorno usado: Windows con WSL2 Ubuntu, Docker Desktop, Python 3.14.4, Git 2.53.0, Docker Engine 29.10.1 y Compose 5.8.1. Los motores se ejecutan en contenedores y no requieren instalación directa en Ubuntu. Docker permite fijar recursos por contenedor; las fuentes oficiales consultadas describen además spill y memoria de consulta.
+
+\subsection{Preparación en Ubuntu}
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]\begin{Verbatim}[fontsize=\small]
+sudo apt update
+sudo apt install -y python3-venv
+mkdir -p ~/.venvs
+python3 -m venv ~/.venvs/eva02
+source ~/.venvs/eva02/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+nano .env
+docker ps
+\end{Verbatim}
+\end{tcolorbox}
+En .env se configura una contraseña local de PostgreSQL; no se publica. Se recomienda guardar repo, entorno virtual y datos en el sistema de archivos Linux para evitar problemas de permisos en /mnt/d.
+
+\subsection{Preparación de datos}
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]\begin{Verbatim}[fontsize=\small]
+python orchestration.py --dry-run
+python orchestration.py --prepare-only
+python capture_plans.py --profiles a c
+python check_spec.py results/benchmark_results.csv
+\end{Verbatim}
+\end{tcolorbox}
+La preparación cargó seis almacenes motor/perfil con 500\,000 órdenes. Se usaron 60 s de calentamiento, 300 s de medición y 60 s de enfriamiento. Los planes se capturaron fuera de la medición.
+
+\section{Comandos de Ejecución y Resultados}
+La matriz tuvo 54 celdas por tres repeticiones. Q2 comparó allowDiskUse OFF/ON y work\_mem de 4/64 MB. El CSV conserva el esquema fijo de 14 columnas del playbook.
+
+\subsection{Comandos y resultado}
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]\begin{Verbatim}[fontsize=\small]
+bash run_benchmarks.sh --skip-prepare
+python analyze_results.py
+python check_spec.py results/benchmark_results.csv
+162 corridas: ok=27, spill=6, error=87, oom=42
+CSV válido: 162 filas; 162 claves esperadas
+\end{Verbatim}
+\end{tcolorbox}
+Por motor: MongoDB registró 27 ok y 54 error; PostgreSQL, 6 spill, 33 error y 42 OOM. Los 54 errores MongoDB son perfiles B/C. PostgreSQL A tiene 6 spill y 21 error; B/C suman 42 OOM y 12 error. El log registra workers que no se detuvieron al límite de ventana; esas corridas no aportan latencia válida. OOM corresponde a contenedores marcados OOMKilled.
+
+\begin{center}\begin{tabularx}{\linewidth}{|B{2.5cm}|r|r|r|r|Y|}\hline
+\rowcolor{surface}Motor&Total&ok&spill&error&OOM\\\hline
+MongoDB&81&27&0&54&0\\\hline
+PostgreSQL&81&0&6&33&42\\\hline
+Total&162&27&6&87&42\\\hline
+\end{tabularx}\end{center}
+
+Única comparación directa completa: Q1, perfil A. Concurrencia 1: MongoDB 0.583 QPS, P95 1\,869.951 ms (3/3 ok); PostgreSQL 0.103 QPS, 15\,612.034 ms (3/3 spill). Concurrencia 10: MongoDB 0.967 QPS, P95 10\,711.690 ms; PostgreSQL 0.033 QPS, 202\,267.463 ms (3/3 spill). Concurrencia 50: MongoDB 0.540 QPS, P95 106\,080.557 ms; PostgreSQL 3/3 errores. Son observaciones de este host y Q1, no clasificación global. Las medianas globales mezclan consultas, perfiles y coberturas distintas.
+
+\subsection{Evidencias gráficas}
+Las figuras se generan desde el CSV y excluyen error/OOM. Los huecos indican celdas sin medición válida. No hay capturas independientes del escritorio en los archivos del proyecto; las figuras, CSV, planes JSON y logs son las evidencias disponibles.
+\begin{figure}[H]\centering
+\evid{results/figures/p99-vs-concurrency.png}{P99 por consulta y concurrencia}\hfill
+\evid{results/figures/rss-vs-concurrency.png}{RSS máximo observado}
+\caption{Solo estados ok y spill.}\end{figure}
+\begin{figure}[H]\centering\evid{results/figures/throttling-vs-qps.png}{Throttling CFS y throughput}
+\caption{Asociación observada; no implica causalidad.}\end{figure}
+
+\subsection{Planes y código}
+Planes MongoDB Q1: COLLSCAN y examen de 500\,000 documentos; Q2 usa IXSCAN. PostgreSQL Q1 presenta Aggregate, Function Scan, Gather Merge, Nested Loop y Seq Scan, con uso alto de bloques temporales. PostgreSQL Q2 devolvió 1\,000 filas y cero bloques temporales en los EXPLAIN capturados. Los planes son diagnóstico y no reemplazan mediciones.
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]\begin{Verbatim}[fontsize=\small]
+FROM orders
+CROSS JOIN LATERAL jsonb_array_elements(data->'items') AS elements(item)
+WHERE (item->>'price')::numeric > 50
+GROUP BY country, category
+ORDER BY country, category
+\end{Verbatim}
+\end{tcolorbox}
+Código completo en \texttt{queries/\_\_init\_\_.py}; matriz en \texttt{results/benchmark\_results.csv}.
+
+\section{Registro de Prompts}
+Solicitudes centrales que definieron el trabajo:
+\begin{enumerate}
+\item \textbf{Revisión previa:} \textit{Revisar playbooks, planear la actividad y comparar repositorios de compañeros por elementos comunes, aspectos destacables y comprobabilidad.}
+\item \textbf{Decisiones:} \textit{Tomar decisiones técnicas justificadas por playbooks e iniciar el desarrollo.}
+\item \textbf{Análisis final:} \textit{Subir al repo, analizar casos buenos, error y OOM, leer main.tex y generar un reporte con código, evidencias y conclusiones.}
+\end{enumerate}
+Registro resumido; no es transcripción íntegra.
+
+\section{Conclusiones}
+\subsection{Casos buenos, error y OOM}
+\begin{itemize}
+\item \textbf{Buenos:} las 27 corridas ok se concentran en MongoDB perfil A. PostgreSQL aporta seis spill, solo Q1/perfil A/concurrencias 1 y 10. Spill es una ejecución terminada con temporales, no un fallo.
+\item \textbf{Errores:} 87 corridas. Los logs muestran workers que no se detuvieron al límite; revisar cancelación, timeout y limpieza del runner.
+\item \textbf{OOM:} 42 corridas, todas PostgreSQL en perfiles B/C (21 por perfil). Indican presión de memoria bajo estas condiciones, pero no prueban que work\_mem sea la causa única: también influyen límite del contenedor, concurrencia y plan.
+\item \textbf{Concurrencia:} MongoDB A/Q1 P95 subió de 1.87 s (1 cliente) a 10.71 s (10) y 106.08 s (50). QPS bajó de 0.967 a 0.540 entre 10 y 50; la latencia crece sin escalamiento proporcional de throughput.
+\item \textbf{Límite:} solo 20.4\% son utilizables y las parejas válidas son escasas. No se afirma que un motor sea universalmente más rápido.
+\end{itemize}
+\subsection{Comparativa}
+\begin{tabularx}{\linewidth}{|B{3cm}|Y|Y|}\hline
+\rowcolor{surface}Aspecto&MongoDB&PostgreSQL JSONB\\\hline
+Modelo&Documento por orden&Fila con objeto JSONB\\\hline
+Q1 plan&COLLSCAN observado&Seq Scan, Function Scan y agregación\\\hline
+Cobertura&27/81 ok, perfil A&6/81 spill; 42 OOM, 33 error\\\hline
+Q2 memoria&allowDiskUse OFF/ON, sin muestras válidas&work\_mem 4/64 MB; OOM en B/C\\\hline
+Lectura&Baseline observable&Estabilidad debe corregirse y repetirse\\\hline
+\end{tabularx}
+\subsection{Siguientes pasos}
+\begin{itemize}
+\item Corregir y validar cancelación de workers y límites de ventana.
+\item Repetir piloto A y después B/C; confirmar causa de OOM con logs por celda.
+\item Separar CPU y memoria en pruebas futuras.
+\end{itemize}
+\begin{tcolorbox}[colback=surface,colframe=surface,arc=4pt,boxrule=0pt]
+\textbf{Conclusión general:} la matriz quedó completa, pero 129 ejecuciones fueron error u OOM y solo 33 aportan métricas. MongoDB Perfil A tiene cobertura en las consultas y concurrencias probadas; PostgreSQL solo aporta Q1 en dos concurrencias y con spill. Los datos describen esta corrida y detectan problemas de estabilidad; no bastan para declarar ganador ni generalizar a producción. La siguiente ronda debe corregir el runner y estabilizar memoria.
+\end{tcolorbox}
+
+\section{Bibliografía}
+Material EVA02. \textit{Playbook y playbook de sesión}, documentos proporcionados para la actividad.\par
+Docker Inc. \textit{Resource constraints}. \href{https://docs.docker.com/engine/containers/resource_constraints/}{Documentación oficial de Docker}.\par
+MongoDB, Inc. \textit{Aggregation pipeline limits}. \href{https://www.mongodb.com/docs/manual/reference/limits/}{Manual MongoDB}.\par
+PostgreSQL Global Development Group. \textit{Resource consumption}. \href{https://www.postgresql.org/docs/current/runtime-config-resource.html}{Documentación PostgreSQL}.\par
+\end{document}
+
+
