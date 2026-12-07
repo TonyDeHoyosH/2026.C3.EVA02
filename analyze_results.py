@@ -202,10 +202,31 @@ def main() -> int:
     plan_summaries = [summarize_plan(plan_dir / name) for name in plan_files]
     extra_cpu = [number(row.get("cpu_seconds_per_1000_documents")) for row in extra]
     extra_rss = [number(row.get("rss_mb_per_1000_corpus_documents")) for row in extra]
+    paired_q1_extra = {
+        engine: [row for row in extra if (
+            row["engine"] == engine
+            and row["profile"] == "PROFILE_A_BASELINE"
+            and row["query_id"] == "Q1"
+            and row["concurrency"] in {"1", "10"}
+        )]
+        for engine in ("mongodb", "postgresql")
+    }
+
+    def paired_extra_median(engine, metric):
+        return med(number(row.get(metric)) for row in paired_q1_extra[engine])
+
     spill = Counter(row["disk_spill"] or "unknown" for row in rows)
     images = metadata.get("engines", {})
     host = metadata.get("os", "not captured")
     kernel = metadata.get("kernel", "not captured")
+
+    def cell_value(engine, query_id, concurrency, metric):
+        return grouped.get((engine, "PROFILE_A_BASELINE", query_id, concurrency), {}).get(metric)
+
+    def shown(value, digits=2):
+        if value is None:
+            return "sin muestra válida"
+        return f"{value:,.{digits}f}".replace(",", "§").replace(".", ",").replace("§", ".")
 
     lines = [
         "# Informe de métricas: MongoDB frente a PostgreSQL JSONB",
@@ -228,23 +249,30 @@ def main() -> int:
         "## 3. Resultados consolidados",
         "",
         f"Estados de corrida: `{dict(statuses)}`. Spill observado: `{dict(spill)}`.",
-        f"Muestras válidas para resumir rendimiento (`ok` o `spill`): {len(valid_rows)} de {len(rows)}. Las demás quedan fuera de medianas y gráficas.",
+        "Las métricas de rendimiento se interpretan por consulta, perfil y concurrencia. Los estados error y OOM se tratan como resultados de estabilidad, no como latencias.",
         "",
-        "| Motor | Corridas | ok | spill | oom | error | Mediana QPS | Mediana P95 (ms) | Mediana P99 (ms) |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| Motor | Corridas | ok | spill | oom | error |",
+        "|---|---:|---:|---:|---:|---:|",
     ]
     for engine in ("mongodb", "postgresql"):
         engine_rows = [row for row in rows if row["engine"] == engine]
-        valid_engine_rows = [row for row in engine_rows if row["status"] in VALID_METRIC_STATUSES]
-        qps = med([number(row["throughput_qps"]) for row in valid_engine_rows])
-        p95 = med([number(row["latency_p95_ms"]) for row in valid_engine_rows])
-        p99 = med([number(row["latency_p99_ms"]) for row in valid_engine_rows])
         counts = by_engine[engine]
-        lines.append(f"| {engine} | {len(engine_rows)} | {counts['ok']} | {counts['spill']} | {counts['oom']} | {counts['error']} | {qps if qps is not None else 'not observed'} | {p95 if p95 is not None else 'not observed'} | {p99 if p99 is not None else 'not observed'} |")
+        lines.append(f"| {engine} | {len(engine_rows)} | {counts['ok']} | {counts['spill']} | {counts['oom']} | {counts['error']} |")
     lines += [
         "",
         "Las tablas y figuras describen solo valores capturados. Los errores se cuentan por separado y no se convierten en ceros ni en éxitos.",
         "Medianas y gráficas usan únicamente corridas con `status=ok` o `status=spill`; las corridas `error` y `oom` quedan en los conteos de estado, fuera de comparaciones de rendimiento.",
+        "",
+        "### Lectura aplicada del baseline",
+        "",
+        f"En Q1, perfil A y concurrencia 1, MongoDB registró {shown(cell_value('mongodb', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('mongodb', 'Q1', 1, 'latency_p95_ms'))} ms; PostgreSQL registró {shown(cell_value('postgresql', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('postgresql', 'Q1', 1, 'latency_p95_ms'))} ms. A concurrencia 10, las P95 fueron {shown(cell_value('mongodb', 'Q1', 10, 'latency_p95_ms'))} ms y {shown(cell_value('postgresql', 'Q1', 10, 'latency_p95_ms'))} ms, respectivamente. En los dos puntos comparables, PostgreSQL terminó con spill y MongoDB mostró más throughput y menor latencia de cola.",
+        "",
+        f"Para MongoDB Q1, la P95 subió de {shown(cell_value('mongodb', 'Q1', 1, 'latency_p95_ms'))} ms con un cliente a {shown(cell_value('mongodb', 'Q1', 50, 'latency_p95_ms'))} ms con cincuenta; el throughput mediano pasó de {shown(cell_value('mongodb', 'Q1', 10, 'throughput_qps'), 3)} QPS con diez clientes a {shown(cell_value('mongodb', 'Q1', 50, 'throughput_qps'), 3)} QPS con cincuenta. El patrón apunta a acumulación de espera: más clientes no produjeron más consultas terminadas en la misma proporción.",
+        "",
+        f"En MongoDB Q2, las P95 de allowDiskUse apagado/encendido fueron {shown(cell_value('mongodb', 'Q2_DISK_OFF', 1, 'latency_p95_ms'))}/{shown(cell_value('mongodb', 'Q2_DISK_ON', 1, 'latency_p95_ms'))} ms a concurrencia 1, {shown(cell_value('mongodb', 'Q2_DISK_OFF', 10, 'latency_p95_ms'))}/{shown(cell_value('mongodb', 'Q2_DISK_ON', 10, 'latency_p95_ms'))} ms a 10 y {shown(cell_value('mongodb', 'Q2_DISK_OFF', 50, 'latency_p95_ms'))}/{shown(cell_value('mongodb', 'Q2_DISK_ON', 50, 'latency_p95_ms'))} ms a 50. El sentido de la diferencia no se mantiene en todos los niveles; además, los planes capturados no indican spill en Q2. En este caso no aparece una mejora estable atribuible a permitir uso de disco.",
+        "",
+        "Aplicación: para agregaciones sobre arreglos anidados similares a Q1, MongoDB es el punto de partida más favorable dentro del perfil base medido. Sin embargo, la P95 con cincuenta clientes aconseja limitar concurrencia o trasladar el cálculo a un proceso por lotes si la aplicación necesita responder rápidamente. PostgreSQL JSONB requiere revisar el costo de expansión y agregación, los temporales y el margen de memoria antes de exponer esta carga bajo límites estrechos.",
+        "Esta es una conclusión descriptiva del equipo, dataset, índices y planes ensayados. Como CPU y memoria disminuyeron a la vez entre perfiles, los datos no permiten aislar cuál de los dos recursos explica cada degradación.",
         "",
         "## 4. Análisis gráfico",
         "",
@@ -269,12 +297,14 @@ def main() -> int:
         "",
         "### M1. Latencia bajo límites",
         "",
-        "Comparar P95/P99 por motor manteniendo fija consulta, perfil y concurrencia. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.",
+        "Para comparar latencia se mantienen fijos motor, consulta, perfil y concurrencia; los resúmenes generales por motor mezclan cargas distintas y no se usan para declarar un ganador. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.",
         "",
         "| Motor | Perfil | Query | Clientes | QPS mediana | P95 ms | P99 ms | Estado de repeticiones |",
         "|---|---|---|---:|---:|---:|---:|---|",
     ]
     for (engine, profile, query_id, concurrency), values in sorted(grouped.items()):
+        if profile != "PROFILE_A_BASELINE":
+            continue
         counts = ", ".join(f"{status}:{count}" for status, count in values["statuses"].items())
         lines.append(f"| {engine} | {profile} | {query_id} | {concurrency} | {values['throughput_qps'] if values['throughput_qps'] is not None else '—'} | {values['latency_p95_ms'] if values['latency_p95_ms'] is not None else '—'} | {values['latency_p99_ms'] if values['latency_p99_ms'] is not None else '—'} | {counts} |")
     lines += [
@@ -286,8 +316,8 @@ def main() -> int:
         "",
         "### M3. Recursos por cada 1,000 documentos",
         "",
-        f"Se definió un documento procesado como una orden fuente que cumple el filtro inicial de la consulta: Q1 usa el corpus completo ({metadata.get('dataset', {}).get('records', 'not captured')} órdenes); Q2 usa el conteo reproducible del filtro de estado/fecha ({metadata.get('dataset', {}).get('q2_matching_orders', 'not captured')}). El archivo auxiliar registra CPU/consulta y RSS normalizados. Mediana CPU-segundos/1,000: {med(extra_cpu) if med(extra_cpu) is not None else 'not observed'}; mediana RSS-MiB/1,000 órdenes del corpus: {med(extra_rss) if med(extra_rss) is not None else 'not observed'}.",
-        "La normalización de RSS expresa el pico residente respecto al tamaño de la población consultada; no representa bytes asignados a cada orden.",
+        f"Para mantener comparable el mismo contraste Q1/perfil A de la lectura aplicada, se resumen las concurrencias 1 y 10. CPU mediana por 1,000 documentos: MongoDB {shown(paired_extra_median('mongodb', 'cpu_seconds_per_1000_documents'), 3)} s y PostgreSQL {shown(paired_extra_median('postgresql', 'cpu_seconds_per_1000_documents'), 3)} s. RSS pico normalizado por 1,000 documentos del corpus: MongoDB {shown(paired_extra_median('mongodb', 'rss_mb_per_1000_corpus_documents'), 2)} MiB y PostgreSQL {shown(paired_extra_median('postgresql', 'rss_mb_per_1000_corpus_documents'), 2)} MiB.",
+        "En este indicador PostgreSQL mantiene menos RSS residente, pero consume más CPU y presenta más latencia y spill. La combinación es compatible con un intercambio entre memoria residente y trabajo temporal; no prueba que el spill explique por sí solo la diferencia. La normalización de RSS divide el pico entre el tamaño del corpus y no equivale a memoria asignada a cada documento.",
         "",
         "## 7. Recomendaciones técnicas para despliegues documentales en la nube",
         "",

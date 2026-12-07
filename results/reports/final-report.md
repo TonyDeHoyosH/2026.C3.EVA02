@@ -18,15 +18,26 @@ El generador, runner y validador se conservan en este repositorio; el CSV de mé
 ## 3. Resultados consolidados
 
 Estados de corrida: `{'ok': 27, 'spill': 6, 'error': 87, 'oom': 42}`. Spill observado: `{'false': 144, 'true': 18}`.
-Muestras válidas para resumir rendimiento (`ok` o `spill`): 33 de 162. Las demás quedan fuera de medianas y gráficas.
+Las métricas de rendimiento se interpretan por consulta, perfil y concurrencia. Los estados error y OOM se tratan como resultados de estabilidad, no como latencias.
 
-| Motor | Corridas | ok | spill | oom | error | Mediana QPS | Mediana P95 (ms) | Mediana P99 (ms) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| mongodb | 81 | 27 | 0 | 0 | 54 | 1.17 | 7016.487 | 7732.979 |
-| postgresql | 81 | 0 | 6 | 42 | 33 | 0.065 | 108224.176 | 109117.4915 |
+| Motor | Corridas | ok | spill | oom | error |
+|---|---:|---:|---:|---:|---:|
+| mongodb | 81 | 27 | 0 | 0 | 54 |
+| postgresql | 81 | 0 | 6 | 42 | 33 |
 
 Las tablas y figuras describen solo valores capturados. Los errores se cuentan por separado y no se convierten en ceros ni en éxitos.
 Medianas y gráficas usan únicamente corridas con `status=ok` o `status=spill`; las corridas `error` y `oom` quedan en los conteos de estado, fuera de comparaciones de rendimiento.
+
+### Lectura aplicada del baseline
+
+En Q1, perfil A y concurrencia 1, MongoDB registró 0,583 QPS y P95 de 1.869,95 ms; PostgreSQL registró 0,103 QPS y P95 de 15.612,03 ms. A concurrencia 10, las P95 fueron 10.711,69 ms y 202.267,46 ms, respectivamente. En los dos puntos comparables, PostgreSQL terminó con spill y MongoDB mostró más throughput y menor latencia de cola.
+
+Para MongoDB Q1, la P95 subió de 1.869,95 ms con un cliente a 106.080,56 ms con cincuenta; el throughput mediano pasó de 0,967 QPS con diez clientes a 0,540 QPS con cincuenta. El patrón apunta a acumulación de espera: más clientes no produjeron más consultas terminadas en la misma proporción.
+
+En MongoDB Q2, las P95 de allowDiskUse apagado/encendido fueron 1.053,97/1.067,74 ms a concurrencia 1, 6.809,30/5.406,40 ms a 10 y 28.982,45/28.782,89 ms a 50. El sentido de la diferencia no se mantiene en todos los niveles; además, los planes capturados no indican spill en Q2. En este caso no aparece una mejora estable atribuible a permitir uso de disco.
+
+Aplicación: para agregaciones sobre arreglos anidados similares a Q1, MongoDB es el punto de partida más favorable dentro del perfil base medido. Sin embargo, la P95 con cincuenta clientes aconseja limitar concurrencia o trasladar el cálculo a un proceso por lotes si la aplicación necesita responder rápidamente. PostgreSQL JSONB requiere revisar el costo de expansión y agregación, los temporales y el margen de memoria antes de exponer esta carga bajo límites estrechos.
+Esta es una conclusión descriptiva del equipo, dataset, índices y planes ensayados. Como CPU y memoria disminuyeron a la vez entre perfiles, los datos no permiten aislar cuál de los dos recursos explica cada degradación.
 
 ## 4. Análisis gráfico
 
@@ -62,7 +73,7 @@ Los planes se ejecutan fuera de las ventanas medidas y son evidencia diagnóstic
 
 ### M1. Latencia bajo límites
 
-Comparar P95/P99 por motor manteniendo fija consulta, perfil y concurrencia. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.
+Para comparar latencia se mantienen fijos motor, consulta, perfil y concurrencia; los resúmenes generales por motor mezclan cargas distintas y no se usan para declarar un ganador. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.
 
 | Motor | Perfil | Query | Clientes | QPS mediana | P95 ms | P99 ms | Estado de repeticiones |
 |---|---|---|---:|---:|---:|---:|---|
@@ -75,24 +86,6 @@ Comparar P95/P99 por motor manteniendo fija consulta, perfil y concurrencia. La 
 | mongodb | PROFILE_A_BASELINE | Q2_DISK_ON | 1 | 1.143 | 1067.739 | 1182.045 | ok:3 |
 | mongodb | PROFILE_A_BASELINE | Q2_DISK_ON | 10 | 2.137 | 5406.402 | 6188.907 | ok:3 |
 | mongodb | PROFILE_A_BASELINE | Q2_DISK_ON | 50 | 2.02 | 28782.892 | 31174.117 | ok:3 |
-| mongodb | PROFILE_B_MEDIUM | Q1 | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q1 | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q1 | 50 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_OFF | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_OFF | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_OFF | 50 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_ON | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_ON | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_B_MEDIUM | Q2_DISK_ON | 50 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q1 | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q1 | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q1 | 50 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_OFF | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_OFF | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_OFF | 50 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_ON | 1 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_ON | 10 | — | — | — | error:3 |
-| mongodb | PROFILE_C_SEVERE | Q2_DISK_ON | 50 | — | — | — | error:3 |
 | postgresql | PROFILE_A_BASELINE | Q1 | 1 | 0.103 | 15612.034 | 17230.084 | spill:3 |
 | postgresql | PROFILE_A_BASELINE | Q1 | 10 | 0.033 | 202267.463 | 202267.463 | spill:3 |
 | postgresql | PROFILE_A_BASELINE | Q1 | 50 | — | — | — | error:3 |
@@ -102,24 +95,6 @@ Comparar P95/P99 por motor manteniendo fija consulta, perfil y concurrencia. La 
 | postgresql | PROFILE_A_BASELINE | Q2_WM64MB | 1 | — | — | — | error:3 |
 | postgresql | PROFILE_A_BASELINE | Q2_WM64MB | 10 | — | — | — | error:3 |
 | postgresql | PROFILE_A_BASELINE | Q2_WM64MB | 50 | — | — | — | error:3 |
-| postgresql | PROFILE_B_MEDIUM | Q1 | 1 | — | — | — | error:3 |
-| postgresql | PROFILE_B_MEDIUM | Q1 | 10 | — | — | — | error:3 |
-| postgresql | PROFILE_B_MEDIUM | Q1 | 50 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM4MB | 1 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM4MB | 10 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM4MB | 50 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM64MB | 1 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM64MB | 10 | — | — | — | oom:3 |
-| postgresql | PROFILE_B_MEDIUM | Q2_WM64MB | 50 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q1 | 1 | — | — | — | error:3 |
-| postgresql | PROFILE_C_SEVERE | Q1 | 10 | — | — | — | error:3 |
-| postgresql | PROFILE_C_SEVERE | Q1 | 50 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM4MB | 1 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM4MB | 10 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM4MB | 50 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM64MB | 1 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM64MB | 10 | — | — | — | oom:3 |
-| postgresql | PROFILE_C_SEVERE | Q2_WM64MB | 50 | — | — | — | oom:3 |
 
 ### M2. Buffers, spill y OOM
 
@@ -128,8 +103,8 @@ Hay 87 corridas `error` y 42 corridas `oom`; consulta `logs/execution.log` para 
 
 ### M3. Recursos por cada 1,000 documentos
 
-Se definió un documento procesado como una orden fuente que cumple el filtro inicial de la consulta: Q1 usa el corpus completo (500000 órdenes); Q2 usa el conteo reproducible del filtro de estado/fecha (200274). El archivo auxiliar registra CPU/consulta y RSS normalizados. Mediana CPU-segundos/1,000: 0.01; mediana RSS-MiB/1,000 órdenes del corpus: 4.907.
-La normalización de RSS expresa el pico residente respecto al tamaño de la población consultada; no representa bytes asignados a cada orden.
+Para mantener comparable el mismo contraste Q1/perfil A de la lectura aplicada, se resumen las concurrencias 1 y 10. CPU mediana por 1,000 documentos: MongoDB 0,006 s y PostgreSQL 0,042 s. RSS pico normalizado por 1,000 documentos del corpus: MongoDB 1,68 MiB y PostgreSQL 0,72 MiB.
+En este indicador PostgreSQL mantiene menos RSS residente, pero consume más CPU y presenta más latencia y spill. La combinación es compatible con un intercambio entre memoria residente y trabajo temporal; no prueba que el spill explique por sí solo la diferencia. La normalización de RSS divide el pico entre el tamaño del corpus y no equivale a memoria asignada a cada documento.
 
 ## 7. Recomendaciones técnicas para despliegues documentales en la nube
 

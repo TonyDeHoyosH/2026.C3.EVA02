@@ -26,18 +26,17 @@
 \vspace{0.5cm}{\color{border}\rule{0.55\linewidth}{0.8pt}}\vspace{0.5cm}
 \begin{tabular}{rl}
 \textbf{Alumno:}&Antonio De Hoyos Hernández\\
-\textbf{Matrícula:}&No indicada en los archivos disponibles\\
+\textbf{Matrícula:}&243776\\
 \textbf{Práctica:}&EVA02\\
 \textbf{Herramientas:}&MongoDB 9.0.8 | PostgreSQL 18.7 | Docker\\
 \textbf{Fecha:}&\today
 \end{tabular}
 \begin{tcolorbox}[colback=surface,colframe=border,boxrule=1pt,arc=4pt,width=\linewidth]
 \centering\small\textbf{Resumen de Resultados}\\
-\begin{tabular}{lcc}Indicador&Valor&Lectura\\\hline
-Matriz ejecutada&162/162&Completa\\
-Muestras utilizables&33/162&Cobertura limitada\\
-OOM&42/162&PostgreSQL B/C\\
-Error&87/162&Requieren diagnóstico\\\end{tabular}
+\begin{tabular}{lcc}Hallazgo&Observación&Lectura\\\hline
+Q1, perfil A&Más QPS y menor P95 en C1/C10&Ventaja observada en baseline\\
+Concurrencia Q1& P95 crece con clientes&La carga hace visible la cola\\
+Límite de memoria&Spill y OOM en PostgreSQL&La memoria cambia la estabilidad\\\end{tabular}
 \end{tcolorbox}
 \end{center}\vfill
 \begin{center}\small\color{muted}Python | Docker Compose | Prometheus | WSL2\end{center}
@@ -46,7 +45,7 @@ Error&87/162&Requieren diagnóstico\\\end{tabular}
 \section{Objetivo de la Práctica}
 Comparar MongoDB y PostgreSQL JSONB sobre 500\,000 órdenes sintéticas determinísticas. Se estudian latencia, throughput, CPU, memoria, spill y estabilidad al cambiar consultas, concurrencia y límites de recursos. Q1 desanida artículos, filtra precios mayores a 50 y agrega ingresos por país y categoría. Q2 filtra órdenes completadas desde 2026, ordena por total y devuelve el Top 1000. Se probaron tres perfiles de recursos, concurrencias 1/10/50 y tres repeticiones por celda.
 
-La matriz está completa, pero solo 33 de 162 corridas son utilizables para rendimiento. Se distinguen mediciones válidas, spill, errores y OOM; no se infiere un ganador global.
+La pregunta aplicada es cómo cambia la ejecución de agregaciones documentales cuando el mismo corpus se consulta en BSON y JSONB, bajo contención. El análisis busca conectar latencia, uso de temporales y estabilidad con decisiones de arquitectura: qué motor ofrece una respuesta más consistente para estas consultas y qué ocurre cuando los recursos dejan de ser holgados. Las conclusiones describen el workload y el equipo medidos; no se extrapolan sin matices a todo uso de ambos motores.
 
 \section{Comandos de Instalación y Preparación del Entorno}
 Entorno usado: Windows con WSL2 Ubuntu, Docker Desktop, Python 3.14.4, Git 2.53.0, Docker Engine 29.10.1 y Compose 5.8.1. Los motores se ejecutan en contenedores y no requieren instalación directa en Ubuntu. Docker permite fijar recursos por contenedor; las fuentes oficiales consultadas describen además spill y memoria de consulta.
@@ -97,7 +96,13 @@ PostgreSQL&81&0&6&33&42\\\hline
 Total&162&27&6&87&42\\\hline
 \end{tabularx}\end{center}
 
-Única comparación directa completa: Q1, perfil A. Concurrencia 1: MongoDB 0.583 QPS, P95 1\,869.951 ms (3/3 ok); PostgreSQL 0.103 QPS, 15\,612.034 ms (3/3 spill). Concurrencia 10: MongoDB 0.967 QPS, P95 10\,711.690 ms; PostgreSQL 0.033 QPS, 202\,267.463 ms (3/3 spill). Concurrencia 50: MongoDB 0.540 QPS, P95 106\,080.557 ms; PostgreSQL 3/3 errores. Son observaciones de este host y Q1, no clasificación global. Las medianas globales mezclan consultas, perfiles y coberturas distintas.
+La comparación más informativa mantiene fijos la consulta Q1 y el perfil A. Con un cliente, MongoDB alcanzó 0.583 QPS y una P95 de 1.87 s; PostgreSQL alcanzó 0.103 QPS y una P95 de 15.61 s, con spill en las tres repeticiones. Con diez clientes, MongoDB registró 0.967 QPS y 10.71 s de P95; PostgreSQL, 0.033 QPS y 202.27 s, también con spill en las tres repeticiones. La diferencia es consistente en esas condiciones: el plan BSON completó más consultas y devolvió resultados con menor latencia de cola que JSONB.
+
+Las métricas auxiliares del mismo contraste agregan un matiz de recursos: la mediana de CPU por cada mil documentos fue 0.006 s para MongoDB y 0.042 s para PostgreSQL. El RSS pico normalizado por mil documentos del corpus fue 1.68 MiB y 0.72 MiB, respectivamente. PostgreSQL mostró menor RSS residente en este indicador, pero a la vez más CPU, spill y latencia. La combinación es compatible con un intercambio entre memoria residente y trabajo temporal; no demuestra por sí sola que el spill explique toda la diferencia. El RSS normalizado representa el pico dividido entre el tamaño del corpus, no memoria asignada a cada documento.
+
+Al subir MongoDB Q1 de uno a cincuenta clientes, la P95 aumentó de 1.87 s a 106.08 s y el throughput cayó de 0.967 QPS (diez clientes) a 0.540 QPS. Esto sugiere que la concurrencia dejó de convertirse en más trabajo terminado y pasó a acumular espera. En una aplicación que atiende solicitudes interactivas, una latencia así sería una señal para limitar concurrencia o mover esta agregación a procesamiento por lotes. En PostgreSQL no hay una pareja medible a cincuenta clientes, por lo que el contraste se detiene en diez.
+
+Q2 ofrece otra lectura útil dentro de MongoDB A: las variantes con allowDiskUse apagado y encendido presentan latencias P95 parecidas a uno y cincuenta clientes; a diez clientes la variante encendida es menor, pero la tendencia no se mantiene igual en los otros puntos. Los planes capturados tampoco reportaron spill en Q2. En esta corrida no hay evidencia de que habilitar temporalmente el disco haya aportado una mejora estable a esta consulta; su valor depende de que una etapa realmente exceda la memoria disponible.
 
 \subsection{Evidencias gráficas}
 Las figuras se generan desde el CSV y excluyen error/OOM. Los huecos indican celdas sin medición válida. No hay capturas independientes del escritorio en los archivos del proyecto; las figuras, CSV, planes JSON y logs son las evidencias disponibles.
@@ -120,41 +125,34 @@ ORDER BY country, category
 \end{tcolorbox}
 Código completo en \texttt{queries/\_\_init\_\_.py}; matriz en \texttt{results/benchmark\_results.csv}.
 
-\section{Registro de Prompts}
-Solicitudes centrales que definieron el trabajo:
-\begin{enumerate}
-\item \textbf{Revisión previa:} \textit{Revisar playbooks, planear la actividad y comparar repositorios de compañeros por elementos comunes, aspectos destacables y comprobabilidad.}
-\item \textbf{Decisiones:} \textit{Tomar decisiones técnicas justificadas por playbooks e iniciar el desarrollo.}
-\item \textbf{Análisis final:} \textit{Subir al repo, analizar casos buenos, error y OOM, leer main.tex y generar un reporte con código, evidencias y conclusiones.}
-\end{enumerate}
-Registro resumido; no es transcripción íntegra.
-
 \section{Conclusiones}
-\subsection{Casos buenos, error y OOM}
-\begin{itemize}
-\item \textbf{Buenos:} las 27 corridas ok se concentran en MongoDB perfil A. PostgreSQL aporta seis spill, solo Q1/perfil A/concurrencias 1 y 10. Spill es una ejecución terminada con temporales, no un fallo.
-\item \textbf{Errores:} 87 corridas. Los logs muestran workers que no se detuvieron al límite; revisar cancelación, timeout y limpieza del runner.
-\item \textbf{OOM:} 42 corridas, todas PostgreSQL en perfiles B/C (21 por perfil). Indican presión de memoria bajo estas condiciones, pero no prueban que work\_mem sea la causa única: también influyen límite del contenedor, concurrencia y plan.
-\item \textbf{Concurrencia:} MongoDB A/Q1 P95 subió de 1.87 s (1 cliente) a 10.71 s (10) y 106.08 s (50). QPS bajó de 0.967 a 0.540 entre 10 y 50; la latencia crece sin escalamiento proporcional de throughput.
-\item \textbf{Límite:} solo 20.4\% son utilizables y las parejas válidas son escasas. No se afirma que un motor sea universalmente más rápido.
-\end{itemize}
+\subsection{Qué demuestra la comparación}
+La actividad buscaba observar si el modelo documental de MongoDB y la representación JSONB de PostgreSQL se comportan igual cuando las consultas recorren arreglos anidados y agregan datos bajo límites de CPU y memoria. En el perfil A, Q1 muestra una diferencia aplicada: ambas bases tienen el mismo corpus lógico y la misma intención de consulta, pero PostgreSQL tarda más y registra spill, mientras MongoDB completa la consulta con más QPS y menor P95. La diferencia no es solo una cifra: indica que para este patrón concreto de desanidar y agrupar documentos, el costo de recorrer y procesar JSONB se vuelve visible antes en la configuración observada.
+
+La evidencia de planes ayuda a explicar la dirección, sin convertirla en causalidad demostrada. MongoDB Q1 examina el corpus mediante COLLSCAN y ejecuta la agregación sobre documentos BSON. PostgreSQL recorre filas, expande el arreglo mediante Function Scan y agrega con un plan que incluye Seq Scan y actividad temporal elevada. Ambos procesan una gran fracción de las órdenes; el plan relacional además materializa trabajo temporal. Esto es coherente con la latencia y el spill medidos, aunque los planes por sí solos no cuantifican cuánto de la diferencia corresponde a cada operador.
+
+El contraste también muestra que rendimiento y capacidad de sostener presión son preguntas distintas. MongoDB A conserva resultados medibles hasta cincuenta clientes, pero su P95 supera los cien segundos en Q1: termina el trabajo, aunque con una cola poco apropiada para una respuesta interactiva. PostgreSQL Q1 es medible con spill en uno y diez clientes, pero se degrada con fuerza; en perfiles B/C aparecen OOM bajo las consultas de la matriz. Así, la conclusión práctica no es que un motor sea siempre superior, sino que la consulta, el límite de memoria y la concurrencia determinan si la carga se completa, se vuelca a disco o supera el presupuesto.
+
+En Q2, MongoDB mantiene QPS en las tres concurrencias del perfil A y no se observa spill en los planes capturados. La diferencia entre allowDiskUse apagado/encendido es pequeña y no sigue una ventaja uniforme al cambiar concurrencia. Para esta consulta y estos datos, el factor que domina parece ser el acceso/ordenamiento del Top 1000, no la opción de permitir temporales. PostgreSQL Q2 no ofrece una comparación de tiempos válida en la matriz; por tanto, no se puede trasladar esta observación al otro motor.
+
+Los errores de las celdas restringidas deben leerse junto al estado del runner: los logs informan workers que no terminaron al límite de ventana. Esos registros muestran una limitación operacional del experimento y no demuestran por sí solos que el motor de base haya fallado. En cambio, las 42 marcas OOM corresponden a contenedores finalizados por presión de memoria y sí son una señal directa de que, con esos límites y esa concurrencia, PostgreSQL no sostuvo la carga. La matriz no separa causalmente memoria y CPU porque ambos recursos se redujeron a la vez.
 \subsection{Comparativa}
 \begin{tabularx}{\linewidth}{|B{3cm}|Y|Y|}\hline
-\rowcolor{surface}Aspecto&MongoDB&PostgreSQL JSONB\\\hline
-Modelo&Documento por orden&Fila con objeto JSONB\\\hline
-Q1 plan&COLLSCAN observado&Seq Scan, Function Scan y agregación\\\hline
-Cobertura&27/81 ok, perfil A&6/81 spill; 42 OOM, 33 error\\\hline
-Q2 memoria&allowDiskUse OFF/ON, sin muestras válidas&work\_mem 4/64 MB; OOM en B/C\\\hline
-Lectura&Baseline observable&Estabilidad debe corregirse y repetirse\\\hline
+\rowcolor{surface}Pregunta aplicada&MongoDB&PostgreSQL JSONB\\\hline
+Q1, perfil A&Menor P95 y más QPS en C1/C10; medible hasta C50&Spill en C1/C10; P95 mucho mayor; sin pareja válida en C50\\\hline
+Plan Q1&COLLSCAN sobre documentos&Seq Scan, expansión JSONB y temporales\\\hline
+Q2, perfil A&Variantes OFF/ON sin mejora estable observada&Sin tiempos válidos para comparar variantes\\\hline
+Perfiles restringidos&Errores del runner impiden leer rendimiento&42 OOM indican dificultad para sostener la carga con esos límites\\\hline
+Lectura de arquitectura&Mejor candidato observado para esta agregación en el baseline&Puede servir si se ajustan consulta/recursos y se valida de nuevo\\\hline
 \end{tabularx}
 \subsection{Siguientes pasos}
 \begin{itemize}
-\item Corregir y validar cancelación de workers y límites de ventana.
-\item Repetir piloto A y después B/C; confirmar causa de OOM con logs por celda.
-\item Separar CPU y memoria en pruebas futuras.
+\item Para cargas de órdenes agregadas en línea, tomar MongoDB como referencia inicial en esta configuración, pero evitar Q1 interactiva con concurrencia muy alta; evaluar límite de clientes o preagregación.
+\item Antes de descartar PostgreSQL JSONB, revisar el costo de expansión/agregación, el spill y el presupuesto de memoria por consulta; probar ajustes con CPU y memoria cambiados por separado.
+\item Corregir la cancelación de workers y confirmar readiness/telemetría por perfil para que las próximas celdas B/C midan al motor y no al límite del runner.
 \end{itemize}
 \begin{tcolorbox}[colback=surface,colframe=surface,arc=4pt,boxrule=0pt]
-\textbf{Conclusión general:} la matriz quedó completa, pero 129 ejecuciones fueron error u OOM y solo 33 aportan métricas. MongoDB Perfil A tiene cobertura en las consultas y concurrencias probadas; PostgreSQL solo aporta Q1 en dos concurrencias y con spill. Los datos describen esta corrida y detectan problemas de estabilidad; no bastan para declarar ganador ni generalizar a producción. La siguiente ronda debe corregir el runner y estabilizar memoria.
+\textbf{Conclusión general:} para el patrón medido de agregación de arreglos anidados, MongoDB mostró la mejor combinación observada de throughput y latencia en el perfil base, mientras PostgreSQL JSONB presentó spill y mucha mayor latencia en Q1. El resultado sugiere que, en cargas similares y con límites ajustados, el costo de materializar y agrupar JSONB merece atención especial. MongoDB tampoco escala sin costo: al aumentar clientes, su cola de Q1 se vuelve muy larga. Los OOM de PostgreSQL en perfiles restringidos refuerzan que la capacidad de memoria debe formar parte de la decisión de despliegue. La evidencia apunta a una ventaja práctica de MongoDB para este caso concreto, pero deja abierta la comparación general: un perfil diferente, una consulta optimizada o una carga relacional distinta podría cambiarla.
 \end{tcolorbox}
 
 \section{Bibliografía}
