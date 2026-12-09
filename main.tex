@@ -135,17 +135,6 @@ En Q1/perfil A/concurrencia 1 y 10, las métricas auxiliares resumen CPU mediana
 
 MongoDB Q1 usó barrido de colección. Su Q2 recurrió a un índice y luego leyó y ordenó documentos. PostgreSQL Q1 incluyó \code{Seq Scan}, \code{Function Scan}, joins y agregación; en el plan severo aparece actividad temporal considerable. PostgreSQL Q2 incluyó \code{Seq Scan}, ordenamiento y límite. Los planes ayudan a describir el trabajo físico, pero una captura aislada no demuestra la causa única de una diferencia temporal. PostgreSQL documenta \code{jsonb\_array\_elements} como función para expandir arreglos; MongoDB documenta el comportamiento de las etapas de agregación cuando se habilita el uso temporal de disco.\footnote{PostgreSQL, \href{https://www.postgresql.org/docs/current/functions-json.html}{JSON functions and operators} y \href{https://www.postgresql.org/docs/current/sql-explain.html}{EXPLAIN}. MongoDB, \href{https://www.mongodb.com/docs/manual/core/aggregation-pipeline-limits/}{Aggregation pipeline limits}.}
 
-\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]
-\textbf{Fragmento representativo de Q1 en PostgreSQL JSONB}
-\begin{Verbatim}[fontsize=\small]
-FROM orders
-CROSS JOIN LATERAL jsonb_array_elements(data->'items') AS elements(item)
-WHERE (item->>'price')::numeric > 50
-GROUP BY data->'customer'->'geo'->>'country', item->>'category'
-\end{Verbatim}
-Este fragmento expande el arreglo de artículos antes de filtrar y agrupar.
-\end{tcolorbox}
-
 \section{Conclusión aplicada}
 Para Q1, que expande artículos anidados y agrupa resultados, MongoDB mostró menor P95 y mayor throughput en las comparaciones válidas del perfil base, sobre todo con diez clientes. PostgreSQL JSONB también completó las celdas con concurrencia 1 y 10, aunque con mayor latencia; a 50 clientes las tres repeticiones Q1 fallaron en A y B. Para una aplicación de órdenes que ejecute agregaciones semejantes, esta evidencia convierte a MongoDB en el punto de partida más favorable en el perfil ensayado.
 
@@ -154,7 +143,7 @@ La corrida no demuestra superioridad general. Q2 y los perfiles restringidos mue
 La recomendación aplicada es limitar la concurrencia interactiva de Q1, evaluar preagregación si se necesita responder a 50 clientes y revisar consumo temporal/memoria antes de desplegar PostgreSQL JSONB con límites estrechos. Todo resultado está acotado a este corpus, versiones, consultas, índices, host y configuración; cambios en cualquiera de ellos pueden alterar la comparación.
 
 \section{Trazabilidad y límites de evidencia}
-El CSV principal permite recalcular estados y métricas fila por fila; el CSV auxiliar registra CPU/RSS y estado de telemetría; los planes JSON muestran operadores y valores del EXPLAIN; el log conserva orden de ejecución y cierre de matriz. Las figuras incluidas son gráficos generados a partir de esos datos. En los artefactos revisados no hay capturas originales de Docker Desktop o de la terminal, por lo que no se presentan imágenes simuladas como fotografías de ejecución.
+El CSV principal permite recalcular estados y métricas fila por fila; el CSV auxiliar registra CPU/RSS y estado de telemetría; los planes JSON muestran operadores y valores del EXPLAIN; el log conserva orden de ejecución y cierre de matriz. Las figuras incluidas son gráficos calculados desde esos archivos. No se encontraron capturas originales de Docker Desktop o de la terminal entre los artefactos disponibles.
 
 Los archivos permiten revisar la consistencia interna y repetir cálculos, pero no certifican externamente las condiciones del equipo durante toda la corrida. CPU y memoria variaron juntas. Asimismo, las métricas de recursos dependen de la cobertura de cAdvisor. Antes de dimensionar producción sería necesario repetir bajo condiciones controladas e intervenir CPU y memoria por separado.
 
@@ -167,39 +156,81 @@ Los archivos permiten revisar la consistencia interna y repetir cálculos, pero 
 \end{itemize}
 
 \appendix
-\section{Consultas representativas}
+\section{Consultas efectivamente ejecutadas}
+Las consultas siguientes se transcriben de las definiciones canónicas de \code{queries/\_\_init\_\_.py}, que importa \code{benchmark\_runner.py}. No son consultas ilustrativas. Para Q2, cada motor ejecuta la misma consulta en sus dos configuraciones; lo que cambia es el parámetro de uso de disco o memoria indicado bajo el código.
+
 \subsection{MongoDB: Q1}
 \begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]
 \begin{Verbatim}[fontsize=\small]
-db.orders.aggregate([
-  { $unwind: "$items" },
-  { $match: { "items.price": { $gt: 50 } } },
-  { $group: {
-      _id: { country: "$customer.geo.country", category: "$items.category" },
-      total_revenue: { $sum: { $multiply: ["$items.qty", "$items.price"] } },
-      avg_revenue: { $avg: { $multiply: ["$items.qty", "$items.price"] } },
-      count: { $sum: 1 }
+[
+  { "$unwind": "$items" },
+  { "$match": { "items.price": { "$gt": 50 } } },
+  { "$group": {
+      "_id": { "country": "$customer.geo.country", "category": "$items.category" },
+      "total_revenue": { "$sum": { "$multiply": ["$items.qty", "$items.price"] } },
+      "avg_revenue": { "$avg": { "$multiply": ["$items.qty", "$items.price"] } },
+      "count": { "$sum": 1 }
   } },
-  { $sort: { "_id.country": 1, "_id.category": 1 } }
-], { allowDiskUse: false });
+  { "$sort": { "_id.country": 1, "_id.category": 1 } }
+]
 \end{Verbatim}
 \end{tcolorbox}
+La ejecuta el runner con \code{allowDiskUse=true}. Esta opción no forma parte del pipeline, sino de los parámetros de \code{aggregate}.
+
 \subsection{PostgreSQL: Q1}
 \begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]
 \begin{Verbatim}[fontsize=\small]
-SELECT data->'customer'->'geo'->>'country' AS country,
-       item->>'category' AS category,
-       SUM((item->>'qty')::numeric * (item->>'price')::numeric) AS total_revenue,
-       AVG((item->>'qty')::numeric * (item->>'price')::numeric) AS avg_revenue,
-       COUNT(*)
+SELECT
+    data->'customer'->'geo'->>'country' AS country,
+    item->>'category' AS category,
+    SUM((item->>'qty')::numeric * (item->>'price')::numeric) AS total_revenue,
+    AVG((item->>'qty')::numeric * (item->>'price')::numeric) AS avg_revenue,
+    COUNT(*) AS count
 FROM orders
 CROSS JOIN LATERAL jsonb_array_elements(data->'items') AS elements(item)
 WHERE (item->>'price')::numeric > 50
 GROUP BY 1, 2
-ORDER BY 1, 2;
+ORDER BY 1, 2
 \end{Verbatim}
 \end{tcolorbox}
-Las consultas expresan un patrón lógico equivalente sobre el mismo corpus; los planes y operadores internos no son idénticos. El código ejecutado completo está en \code{queries/}.
+
+\subsection{MongoDB: Q2}
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]
+\begin{Verbatim}[fontsize=\small]
+[
+  { "$match": {
+      "payment.status": "completed",
+      "timestamp": { "$gte": "2026-01-01T00:00:00Z" }
+  } },
+  { "$sort": { "payment.totals.total": -1, "order_id": 1 } },
+  { "$limit": 1000 },
+  { "$project": {
+      "_id": 0,
+      "order_id": 1,
+      "customer.id": 1,
+      "payment.totals.total": 1
+  } }
+]
+\end{Verbatim}
+\end{tcolorbox}
+El runner midió esta misma consulta como \code{Q2\_DISK\_OFF} con \code{allowDiskUse=false} y como \code{Q2\_DISK\_ON} con \code{allowDiskUse=true}.
+
+\subsection{PostgreSQL: Q2}
+\begin{tcolorbox}[colback=surface,colframe=surface,boxrule=0pt]
+\begin{Verbatim}[fontsize=\small]
+SELECT
+    data->>'order_id' AS order_id,
+    data->'customer'->>'id' AS customer_id,
+    (data->'payment'->'totals'->>'total')::numeric AS final_total
+FROM orders
+WHERE data->'payment'->>'status' = 'completed'
+  AND data->>'timestamp' >= '2026-01-01T00:00:00Z'
+ORDER BY (data->'payment'->'totals'->>'total')::numeric DESC,
+         data->>'order_id' ASC
+LIMIT 1000
+\end{Verbatim}
+\end{tcolorbox}
+El runner midió esta misma consulta como \code{Q2\_WM4MB} con \code{work\_mem=4MB} y como \code{Q2\_WM64MB} con \code{work\_mem=64MB}. Las consultas son las definiciones del benchmark; el corpus, en cambio, es sintético y determinista, generado para la práctica.
 
 \section{Qué respalda cada artefacto}
 \begin{center}\small
