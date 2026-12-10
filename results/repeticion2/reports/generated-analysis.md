@@ -43,9 +43,9 @@ Esta es una conclusión descriptiva del equipo, dataset, índices y planes ensay
 
 ## 4. Análisis gráfico
 
-### P99 frente a concurrencia
+### Tiempo de respuesta que cubre al 99% de las consultas
 
-![P99 de Q1 por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)
+![Tiempo de respuesta que cubre al 99% de las consultas de Q1, por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)
 
 ### Throttling frente a throughput
 
@@ -77,9 +77,9 @@ Los planes se ejecutan fuera de las ventanas medidas y son evidencia diagnóstic
 
 Para comparar latencia se mantienen fijos motor, consulta, perfil y concurrencia; los resúmenes generales por motor mezclan cargas distintas y no se usan para declarar un ganador. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.
 
-Cada celda resume la mediana de las tres repeticiones que terminaron como `ok` o `spill`. P50 es la mediana de latencia dentro de una repetición; P95 y P99 describen su cola. Los valores de latencia están en milisegundos.
+Cada celda resume la mediana de las tres repeticiones que terminaron como `ok` o `spill`. La columna Mediana indica el tiempo central de respuesta; las columnas 95% y 99% indican el tiempo en que terminó ese porcentaje de consultas o menos. Los valores están en milisegundos.
 
-| Motor | Perfil | Query | Clientes | QPS mediana | P50 ms | P95 ms | P99 ms | Estado de repeticiones |
+| Motor | Perfil | Query | Clientes | QPS mediana | Mediana ms | Hasta 95% ms | Hasta 99% ms | Estado de repeticiones |
 |---|---|---|---:|---:|---:|---:|---:|---|
 | mongodb | PROFILE_A_BASELINE | Q1 | 1 | 0,570 | 1.721,268 | 1.961,084 | 2.242,086 | ok:3 |
 | mongodb | PROFILE_A_BASELINE | Q1 | 10 | 0,933 | 10.506,080 | 11.620,100 | 11.895,429 | ok:3 |

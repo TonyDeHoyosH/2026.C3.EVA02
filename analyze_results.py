@@ -107,9 +107,9 @@ def save_charts(rows, figures: Path):
                 ax.plot([x for x, _ in points], [y for _, y in points], marker=markers[profile],
                         color=palette[engine], linestyle=line_styles[profile],
                         label=f"{engine} / {profile.replace('PROFILE_', '')}")
-    ax.set_title("Q1: P99 al aumentar concurrencia y contención")
+    ax.set_title("Q1: latencia que cubre al 99% de las consultas")
     ax.set_xlabel("Concurrencia (clientes)")
-    ax.set_ylabel("Latencia P99 (ms, escala logarítmica)")
+    ax.set_ylabel("Tiempo de respuesta (ms, escala logarítmica)")
     ax.set_xticks((1, 10, 50))
     ax.set_yscale("log")
     ax.grid(True, which="both", alpha=0.25)
@@ -284,9 +284,9 @@ def main() -> int:
         "",
         "## 4. Análisis gráfico",
         "",
-        "### P99 frente a concurrencia",
+        "### Tiempo de respuesta que cubre al 99% de las consultas",
         "",
-        "![P99 de Q1 por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)",
+        "![Tiempo de respuesta que cubre al 99% de las consultas de Q1, por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)",
         "",
         "### Throttling frente a throughput",
         "",
@@ -307,9 +307,9 @@ def main() -> int:
         "",
         "Para comparar latencia se mantienen fijos motor, consulta, perfil y concurrencia; los resúmenes generales por motor mezclan cargas distintas y no se usan para declarar un ganador. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.",
         "",
-        "Cada celda resume la mediana de las tres repeticiones que terminaron como `ok` o `spill`. P50 es la mediana de latencia dentro de una repetición; P95 y P99 describen su cola. Los valores de latencia están en milisegundos.",
+        "Cada celda resume la mediana de las tres repeticiones que terminaron como `ok` o `spill`. La columna Mediana indica el tiempo central de respuesta; las columnas 95% y 99% indican el tiempo en que terminó ese porcentaje de consultas o menos. Los valores están en milisegundos.",
         "",
-        "| Motor | Perfil | Query | Clientes | QPS mediana | P50 ms | P95 ms | P99 ms | Estado de repeticiones |",
+        "| Motor | Perfil | Query | Clientes | QPS mediana | Mediana ms | Hasta 95% ms | Hasta 99% ms | Estado de repeticiones |",
         "|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for (engine, profile, query_id, concurrency), values in sorted(grouped.items()):

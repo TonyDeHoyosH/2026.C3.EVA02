@@ -33,12 +33,12 @@
 \end{tabular}
 \begin{tcolorbox}[colback=surface,colframe=border,boxrule=1pt,arc=4pt,width=\linewidth]
 \centering\small\textbf{Resumen de resultados}\\[3pt]
-\begin{tabular}{lcc}Medición&Resultado&Lectura\\\hline
+\begin{tabularx}{\linewidth}{lYY}Medición&Resultado&Lectura\\\hline
 Matriz&162 filas&54 celdas, 3 repeticiones\\
 Estado&129 ok, 5 spill&134 mediciones utilizables\\
 Errores&7 error, 21 OOM&Concentrados en PostgreSQL\\
-Q1, todos los perfiles&MongoDB P95 1.96 a 286.54 s&Sube con concurrencia y contención\\
-\end{tabular}
+Q1, todos los perfiles&MongoDB: latencia del 95\%, 1.96--286.54 s&Sube con concurrencia y contención\\
+\end{tabularx}
 \end{tcolorbox}
 \end{center}\vfill
 \begin{center}\small\color{muted}Python | Docker Compose | Prometheus | cAdvisor | WSL2\end{center}
@@ -105,12 +105,12 @@ C&PostgreSQL&0&5&1&21\\\bottomrule
 \end{center}
 
 \subsection{Q1: agregación de artículos en A, B y C}
-P50 es la mediana de las latencias de consulta de una repetición: la mitad de las observaciones quedó en o por debajo de ese valor y la otra mitad en o por encima. P95 y P99 muestran la cola más lenta. Cada tabla presenta, para cada combinación, la mediana de los percentiles y el throughput de las tres repeticiones. En CFS se muestra la mediana del incremento del contador de throttling en segundos. Las filas error/OOM quedan sin percentiles; no se convierten en cero. En PostgreSQL C, C=10 resume solo las dos filas spill y deja visible el error restante.
+La mediana es el tiempo en que terminó la mitad de las consultas de una repetición. Los umbrales del 95\% y 99\% indican el tiempo en que terminó ese porcentaje de consultas o menos; el resto tardó más. Cada tabla resume esos tiempos y el throughput de las tres repeticiones. En CFS se muestra la mediana del incremento del contador de throttling en segundos. Las filas error/OOM quedan sin percentiles; no se convierten en cero. En PostgreSQL C, C=10 resume solo las dos filas spill y deja visible el error restante.
 
 \textbf{Perfil A (4 CPU / 4096 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrrl}\toprule
-Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Motor&C&QPS&Mediana (s)&95\% (s)&99\% (s)&CFS (s)&Estado\\\midrule
 Mongo&1&0.570&1.721&1.961&2.242&0.000&ok:3\\
 Mongo&10&0.933&10.506&11.620&11.895&1896.579&ok:3\\
 Mongo&50&0.827&57.532&64.596&67.179&2329.824&ok:3\\
@@ -124,7 +124,7 @@ PostgreSQL&50&--&--&--&--&--&error:3\\\bottomrule
 \textbf{Perfil B (2 CPU / 2048 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrrl}\toprule
-Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Motor&C&QPS&Mediana (s)&95\% (s)&99\% (s)&CFS (s)&Estado\\\midrule
 Mongo&1&0.347&2.851&3.241&3.442&15.447&ok:3\\
 Mongo&10&0.457&20.701&26.393&27.012&2547.384&ok:3\\
 Mongo&50&0.333&121.408&137.419&140.600&2946.611&ok:3\\
@@ -137,7 +137,7 @@ PostgreSQL&50&--&--&--&--&--&error:3\\\bottomrule
 \textbf{Perfil C (1 CPU / 1024 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrrl}\toprule
-Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Motor&C&QPS&Mediana (s)&95\% (s)&99\% (s)&CFS (s)&Estado\\\midrule
 Mongo&1&0.283&3.638&4.407&4.980&132.527&ok:3\\
 Mongo&10&0.180&50.005&53.602&57.095&2883.107&ok:3\\
 Mongo&50&0.167&256.499&286.538&296.995&3237.693&ok:3\\
@@ -155,7 +155,7 @@ Q2 pone a prueba la clasificación de órdenes completadas y el uso de memoria d
 \textbf{Perfil A (4 CPU / 4096 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrl}\toprule
-Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Motor/ajuste&C&QPS&Mediana (s)&95\% (s)&99\% (s)&Estado\\\midrule
 Mongo OFF&1&1.310&0.752&0.998&1.215&ok:3\\
 Mongo OFF&10&3.460&2.825&3.506&4.177&ok:3\\
 Mongo OFF&50&3.303&14.799&18.704&20.920&ok:3\\
@@ -175,7 +175,7 @@ PostgreSQL 64 MB&50&1.633&31.410&39.708&41.375&ok:3\\\bottomrule
 \textbf{Perfil B (2 CPU / 2048 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrl}\toprule
-Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Motor/ajuste&C&QPS&Mediana (s)&95\% (s)&99\% (s)&Estado\\\midrule
 Mongo OFF&1&0.367&2.771&3.413&3.644&ok:3\\
 Mongo OFF&10&0.633&15.102&17.492&17.803&ok:3\\
 Mongo OFF&50&0.497&92.201&113.497&118.104&ok:3\\
@@ -194,7 +194,7 @@ PostgreSQL 64 MB&50&1.323&40.302&45.994&49.419&ok:3\\\bottomrule
 \textbf{Perfil C (1 CPU / 1024 MiB)}\\
 \begin{center}\scriptsize
 \begin{tabular}{lrrrrrl}\toprule
-Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Motor/ajuste&C&QPS&Mediana (s)&95\% (s)&99\% (s)&Estado\\\midrule
 Mongo OFF&1&0.077&13.062&14.211&14.944&ok:3\\
 Mongo OFF&10&0.133&65.693&69.699&69.701&ok:3\\
 Mongo OFF&50&0.167&182.014&182.120&182.212&ok:3\\
@@ -215,11 +215,11 @@ Los datos no muestran una opción de memoria que mejore siempre Q2. En A, permit
 Los planes MongoDB de Q2 muestran \code{IXSCAN} para el filtro indexado y luego lectura/ordenamiento; se examinaron 250\,321 documentos para devolver el Top 1\,000, sin spill en esas capturas. Q1 usa \code{COLLSCAN}. Los planes ayudan a explicar qué trabajo realizó el motor, pero no prueban por sí solos la causa de cada latencia.
 
 \section{Recursos y planes de ejecución}
-El playbook pide P99 frente a concurrencia, throttling frente a throughput y RSS frente a concurrencia. Las tres figuras siguientes fijan Q1 para que los cambios de perfil y motor se lean con una carga constante. Cada punto o curva resume las repeticiones válidas; las combinaciones error/OOM no aparecen como ceros. El contador CFS (cuota de CPU aplicada por cgroups) mide segundos acumulados de throttling durante la ventana, no es la latencia ni un porcentaje de CPU. Prometheus/cAdvisor reportó telemetría observada en 141 de 162 filas auxiliares; las 21 filas incompletas corresponden a las filas OOM, para las que no se dibuja un valor de CFS.
+El playbook pide comparar el tiempo en que termina el 99\% de las consultas al aumentar la concurrencia, además del throttling frente al throughput y el RSS frente a la concurrencia. Las tres figuras siguientes fijan Q1 para que los cambios de perfil y motor se lean con una carga constante. Cada punto o curva resume las repeticiones válidas; las combinaciones error/OOM no aparecen como ceros. El contador CFS (cuota de CPU aplicada por cgroups) mide segundos acumulados de throttling durante la ventana, no es la latencia ni un porcentaje de CPU. Prometheus/cAdvisor reportó telemetría observada en 141 de 162 filas auxiliares; las 21 filas incompletas corresponden a las filas OOM, para las que no se dibuja un valor de CFS.
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.95\linewidth]{results/repeticion2/figures/p99-q1-vs-concurrency.png}
-\caption{P99 de Q1 por concurrencia y perfil. La escala vertical es logarítmica para hacer legibles las colas de A, B y C; las líneas incompletas reflejan estados error/OOM sin percentil válido.}\end{figure}
+\caption{Tiempo en que terminó el 99\% de las consultas Q1 o menos, por concurrencia y perfil. El 1\% restante tardó más. La escala vertical es logarítmica; los huecos reflejan errores u OOM sin latencia válida.}\end{figure}
 
 \begin{figure}[H]\centering
 \includegraphics[width=0.78\linewidth]{results/repeticion2/figures/cfs-q1-vs-qps.png}
@@ -261,7 +261,7 @@ El CSV principal permite recalcular percentiles y estados fila por fila; el auxi
 \rowcolor{surface}Requisito&Qué hay en esta entrega&Alcance o falta\\\hline
 Host y perfiles&WSL2, Docker, motores, límites declarados A/B/C y hash del corpus.&La instantánea al cierre solo guarda MongoDB C y PostgreSQL C; no se guardó inspección efectiva de A/B por celda.\\\hline
 Matriz&162 filas completas, tres repeticiones; se desglosaron las variantes de Q2.&La matriz amplía el esquema base del playbook de 108 a 162 filas al separar dos ajustes de Q2 por motor.\\\hline
-P50/P95/P99, QPS&Tablas Q1 por perfil y Q2 por ajuste/perfil, con estados visibles.&Las estadísticas de error/OOM se excluyen de las tablas de latencia y se conservan en los conteos.\\\hline
+Mediana, umbrales del 95\%/99\%, QPS&Tablas Q1 por perfil y Q2 por ajuste/perfil, con estados visibles.&Las estadísticas de error/OOM se excluyen de las tablas de latencia y se conservan en los conteos.\\\hline
 CFS, Prometheus y RSS&141 filas tienen telemetría observada; gráficas de Q1 y tabla de recursos.&En 21 OOM no hay telemetría completa; RSS/1\,000 del auxiliar usa órdenes del corpus como denominador.\\\hline
 Planes&Doce planes JSON de A y C para MongoDB y PostgreSQL.&No se capturó el plan del perfil B; los planes son diagnósticos y no se mezclan con las ventanas medidas.\\\hline
 Equivalencia&Se conserva \code{validate\_equivalence.py} para comparar grupos Q1 y Top-1\,000 Q2.&No hay salida guardada que pruebe que se ejecutó en esta repetición; no se declara igualdad verificada.\\\hline
