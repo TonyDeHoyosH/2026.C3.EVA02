@@ -46,6 +46,9 @@ Esta es una conclusión descriptiva del equipo, dataset, índices y planes ensay
 ### Tiempo de respuesta que cubre al 99% de las consultas
 
 ![Tiempo de respuesta que cubre al 99% de las consultas de Q1, por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)
+### Q2: comparación de las configuraciones de memoria
+La figura mantiene Q2 fija y compara cada ajuste dentro de su motor y perfil. Los resultados resumen las repeticiones válidas; en PostgreSQL C todas las variantes terminaron en OOM, así que se indica ese estado sin inventar latencias.
+![Q2: latencia que cubre al 99% de las consultas, por motor, perfil y configuración](../figures/q2-latency-by-profile.png)
 
 ### Throttling frente a throughput
 

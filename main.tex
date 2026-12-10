@@ -13,7 +13,7 @@
 \definecolor{ink}{HTML}{1F1E1D}\definecolor{muted}{HTML}{4E4D48}\definecolor{faint}{HTML}{8A8983}\definecolor{surface}{HTML}{F3F2ED}\definecolor{border}{HTML}{EEEDE9}
 \color{ink}\linespread{1.13}\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
 \pagestyle{fancy}\fancyhf{}\fancyhead[L]{\fontsize{7.5}{9}\selectfont\color{faint} EVA02 | Bases de Datos}\fancyhead[R]{\fontsize{7.5}{9}\selectfont\color{faint} Antonio De Hoyos Hernández}\fancyfoot[R]{\fontsize{7.5}{9}\selectfont\color{faint} Página \thepage{} de \pageref{LastPage}}\renewcommand{\headrulewidth}{0pt}
-\titleclass{\section}{top}\titleformat{\section}{\serif\fontsize{17}{21}\selectfont}{\thesection.}{0.4em}{}\titleformat{\subsection}{\serif\fontsize{12.5}{16}\selectfont}{\thesubsection}{0.5em}{}
+\titleclass{\section}{straight}\titleformat{\section}{\serif\fontsize{17}{21}\selectfont}{\thesection.}{0.4em}{}\titleformat{\subsection}{\serif\fontsize{12.5}{16}\selectfont}{\thesubsection}{0.5em}{}
 \setlist{itemsep=3pt,topsep=3pt,parsep=0pt}\newcolumntype{Y}{>{\raggedright\arraybackslash}X}\newcolumntype{B}[1]{>{\bfseries\raggedright\arraybackslash}p{#1}}\newcommand{\code}[1]{\texttt{\small #1}}
 \begin{document}
 \thispagestyle{empty}
@@ -211,6 +211,11 @@ PostgreSQL 64 MB&50&--&--&--&--&OOM:3\\\bottomrule
 \end{center}
 
 Los datos no muestran una opción de memoria que mejore siempre Q2. En A, permitir disco en MongoDB reduce P95 con un cliente, cambia poco con diez y la eleva con cincuenta; \code{work\_mem=64 MB} también supera o empeora a 4 MB según la concurrencia. En B, las diferencias entre los ajustes de PostgreSQL son pequeñas y el sentido cambia respecto a A. En C, MongoDB completa las 18 celdas Q2 aunque con colas largas, mientras PostgreSQL termina sus 18 celdas con OOM. El límite del perfil pesa más que una conclusión aislada sobre el tamaño de \code{work\_mem}.
+
+Para comparar esos patrones sin recorrer tabla por tabla, la figura siguiente muestra la latencia de Q2 por concurrencia y perfil. La escala vertical es logarítmica para mantener visibles tanto los valores bajos como los más altos; los dos ajustes se comparan dentro de cada motor.
+\begin{figure}[H]\centering
+\includegraphics[width=0.96\linewidth]{results/repeticion2/figures/q2-latency-by-profile.png}
+\caption{Tiempo en que terminó el 99\% de las consultas Q2 o menos, por motor y perfil. Las líneas comparan los ajustes de memoria; PostgreSQL C se marca como OOM porque no produjo latencias válidas.}\end{figure}
 
 Los planes MongoDB de Q2 muestran \code{IXSCAN} para el filtro indexado y luego lectura/ordenamiento; se examinaron 250\,321 documentos para devolver el Top 1\,000, sin spill en esas capturas. Q1 usa \code{COLLSCAN}. Los planes ayudan a explicar qué trabajo realizó el motor, pero no prueban por sí solos la causa de cada latencia.
 

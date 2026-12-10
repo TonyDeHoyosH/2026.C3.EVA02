@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate results and build the seven-section report plus SVG charts."""
+"""Validate results and build the analysis report plus PNG charts."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 from dotenv import load_dotenv
 
 from check_spec import validate
@@ -85,8 +86,9 @@ def summarize_plan(path: Path) -> str:
 
 
 def save_charts(rows, figures: Path):
-    """Plot Q1 only so engine/profile comparisons hold the workload fixed."""
+    """Plot each query separately so engine/profile comparisons hold workload fixed."""
     figures.mkdir(parents=True, exist_ok=True)
+    all_rows = rows
     rows = [row for row in rows if row["query_id"] == "Q1" and row["status"] in VALID_METRIC_STATUSES]
     palette = {"mongodb": "#157a6e", "postgresql": "#bd5b24"}
     line_styles = {"PROFILE_A_BASELINE": "-", "PROFILE_B_MEDIUM": "--", "PROFILE_C_SEVERE": ":"}
@@ -116,6 +118,60 @@ def save_charts(rows, figures: Path):
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(figures / "p99-q1-vs-concurrency.png", dpi=190)
+    plt.close(fig)
+
+    # Q2 settings are compared only within engine/profile panels. OOM runs are
+    # marked explicitly instead of being plotted as missing or zero latency.
+    q2_settings = {
+        "mongodb": (("Q2_DISK_OFF", "#157a6e", "-"), ("Q2_DISK_ON", "#157a6e", "--")),
+        "postgresql": (("Q2_WM4MB", "#bd5b24", "-"), ("Q2_WM64MB", "#bd5b24", "--")),
+    }
+    q2_valid = [row for row in all_rows if row["query_id"] in {
+        "Q2_DISK_OFF", "Q2_DISK_ON", "Q2_WM4MB", "Q2_WM64MB"
+    } and row["status"] in VALID_METRIC_STATUSES]
+    profile_titles = {"PROFILE_A_BASELINE": "A: 4 CPU / 4096 MiB",
+                      "PROFILE_B_MEDIUM": "B: 2 CPU / 2048 MiB",
+                      "PROFILE_C_SEVERE": "C: 1 CPU / 1024 MiB"}
+    fig, axes = plt.subplots(2, 3, figsize=(10.8, 6.2), sharex=True, sharey=True)
+    for row_index, engine in enumerate(("mongodb", "postgresql")):
+        for col_index, profile in enumerate(profiles):
+            ax = axes[row_index, col_index]
+            for query_id, color, linestyle in q2_settings[engine]:
+                points = []
+                for concurrency in (1, 10, 50):
+                    group = [row for row in q2_valid if row["engine"] == engine
+                             and row["profile"] == profile and row["query_id"] == query_id
+                             and int(row["concurrency"]) == concurrency]
+                    value = med([number(row["latency_p99_ms"]) for row in group])
+                    if value is not None:
+                        points.append((concurrency, value))
+                if points:
+                    ax.plot([x for x, _ in points], [y for _, y in points], marker="o",
+                            color=color, linestyle=linestyle, linewidth=1.8, markersize=4)
+            ax.set_title(profile_titles[profile], fontsize=12)
+            ax.set_xticks((1, 10, 50))
+            ax.set_yscale("log")
+            ax.grid(True, which="both", alpha=0.23)
+            ax.tick_params(axis="both", labelsize=10)
+            if col_index == 0:
+                ax.set_ylabel(f"{engine.title()}\nTiempo (ms, log)", fontsize=11)
+            if row_index == 1:
+                ax.set_xlabel("Clientes", fontsize=11)
+            if engine == "postgresql" and profile == "PROFILE_C_SEVERE":
+                ax.text(0.5, 0.5, "OOM en las 6 combinaciones\n(sin latencias válidas)",
+                        transform=ax.transAxes, ha="center", va="center", fontsize=8,
+                        bbox={"boxstyle": "round,pad=0.4", "facecolor": "#f3f2ed",
+                              "edgecolor": "#bd5b24"})
+    legend_items = [
+        Line2D([0], [0], color="#157a6e", linestyle="-", label="MongoDB: uso de disco apagado"),
+        Line2D([0], [0], color="#157a6e", linestyle="--", label="MongoDB: uso de disco encendido"),
+        Line2D([0], [0], color="#bd5b24", linestyle="-", label="PostgreSQL: memoria 4 MB"),
+        Line2D([0], [0], color="#bd5b24", linestyle="--", label="PostgreSQL: memoria 64 MB"),
+    ]
+    fig.suptitle("Q2: tiempo de respuesta que cubre al 99% de las consultas", y=0.99, fontsize=15)
+    fig.legend(handles=legend_items, loc="lower center", ncol=2, frameon=False, fontsize=11)
+    fig.tight_layout(rect=(0, 0.13, 1, 0.94), h_pad=1.5, w_pad=0.9)
+    fig.savefig(figures / "q2-latency-by-profile.png", dpi=190)
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8.2, 5.2))
@@ -287,6 +343,9 @@ def main() -> int:
         "### Tiempo de respuesta que cubre al 99% de las consultas",
         "",
         "![Tiempo de respuesta que cubre al 99% de las consultas de Q1, por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)",
+        "### Q2: comparación de las configuraciones de memoria",
+        "La figura mantiene Q2 fija y compara cada ajuste dentro de su motor y perfil. Los resultados resumen las repeticiones válidas; en PostgreSQL C todas las variantes terminaron en OOM, así que se indica ese estado sin inventar latencias.",
+        "![Q2: latencia que cubre al 99% de las consultas, por motor, perfil y configuración](../figures/q2-latency-by-profile.png)",
         "",
         "### Throttling frente a throughput",
         "",
