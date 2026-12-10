@@ -37,7 +37,7 @@
 Matriz&162 filas&54 celdas, 3 repeticiones\\
 Estado&129 ok, 5 spill&134 mediciones utilizables\\
 Errores&7 error, 21 OOM&Concentrados en PostgreSQL\\
-Q1, perfil base&MongoDB menor P95&En C=1 y C=10\\
+Q1, todos los perfiles&MongoDB P95 1.96 a 286.54 s&Sube con concurrencia y contención\\
 \end{tabular}
 \end{tcolorbox}
 \end{center}\vfill
@@ -45,27 +45,42 @@ Q1, perfil base&MongoDB menor P95&En C=1 y C=10\\
 \newpage\tableofcontents\newpage
 
 \section{Propósito y alcance}
-Se comparan dos formas de almacenar y consultar JSON: MongoDB (BSON) y PostgreSQL (JSONB). El caso representa órdenes de compra con cliente, pago y artículos anidados. Q1 desanida artículos, filtra por precio y agrupa por país y categoría; Q2 filtra órdenes completadas desde una fecha, ordena por total y devuelve los primeros 1\,000 resultados. La pregunta práctica es cómo se relacionan motor, patrón de consulta y presión de recursos con la rapidez y estabilidad de una carga analítica.
+Esta práctica compara dos maneras de trabajar con órdenes que contienen datos anidados. MongoDB guarda cada orden como un documento BSON, con cliente, ubicación, artículos, pago y metadatos dentro del mismo registro. PostgreSQL conserva una fila por orden en la tabla \code{orders}: su identificador es relacional y el contenido de la orden se consulta como JSONB. El experimento mantiene el mismo corpus y patrones de consulta para observar cómo responden ambos modelos cuando disminuyen los recursos del contenedor.
 
-Este reporte utiliza la segunda corrida independiente, resguardada en \code{results/repeticion2/}. No combina sus filas con la primera corrida. Sus CSV, métricas auxiliares, planes y bitácora quedan juntos. Los estados \code{error} y \code{oom} se describen como estabilidad, sin mezclarlos con latencia o throughput. Las filas \code{spill} conservan sus mediciones y se identifican por separado.
+El corpus contiene órdenes sintéticas determinísticas, no transacciones reales de una tienda. Cada orden tiene marca de tiempo, datos del cliente y un arreglo de tres artículos, además de pago y metadatos. Q1 expande ese arreglo, filtra artículos con precio mayor de 50 y calcula suma, promedio y conteo por país y categoría. Q2 busca órdenes completadas desde 2026, las ordena por total y devuelve las primeras mil. Las consultas y cifras del informe provienen del código y de la ejecución guardada; el carácter sintético corresponde a los datos de entrada, no a resultados inventados.
+
+La hipótesis que guía el análisis es que al reducir conjuntamente CPU y memoria de A a B y C aumentarán las latencias de cola y se hará más visible la presión sobre cada motor; la magnitud dependerá de la carga. En particular, Q1 exige expandir y agrupar arreglos, mientras Q2 ordena resultados y varía sus límites de memoria. Por ello esperamos diferencias por consulta y perfil, no un ganador universal. Esta segunda corrida independiente se conserva en \code{results/repeticion2/}; sus filas no se mezclan con la corrida anterior. Los errores y OOM se interpretan como estabilidad, y los spill se reportan con su propia medición.
 
 \section{Diseño experimental y entorno}
 \subsection{Corpus y matriz}
-Se cargaron 500\,000 órdenes sintéticas determinísticas, con tres artículos por orden. SHA-256 del archivo NDJSON: \code{6f4b12211b37e449b686c6990211b7f7d25eb624f4624cb7129ecde1595ea3d2}. El generador reporta 200\,274 órdenes que cumplen el filtro de Q2 (40.05\%). Cada motor se midió en tres perfiles, con concurrencia de 1, 10 y 50 clientes, y tres repeticiones por combinación. Q2 varió \code{allowDiskUse=false/true} en MongoDB y \code{work\_mem=4/64 MB} en PostgreSQL.
+Se cargaron 500\,000 órdenes sintéticas determinísticas, con tres artículos por orden. SHA-256 del archivo NDJSON: \code{6f4b12211b37e449b686c6990211b7f7d25eb624f4624cb7129ecde1595ea3d2}. El generador registra 200\,274 órdenes que cumplen el filtro de Q2 (40.05\%). Cada combinación se repitió tres veces con 1, 10 y 50 clientes. La especificación del playbook plantea dos consultas; esta implementación separó las dos opciones de Q2 como variantes de consulta para poder comparar \code{allowDiskUse=false/true} y \code{work\_mem=4/64 MB} por separado. Así, la matriz pasa de 36 celdas/108 filas del esquema base a 54 celdas/162 filas, sin cambiar las columnas del CSV.
 
 \begin{center}\small
 \begin{tabularx}{\linewidth}{|B{2.1cm}|Y|Y|}\hline
 \rowcolor{surface}Elemento&Definición&Propósito\\\hline
 Q1&Expandir \code{items}, filtrar precio $>50$, agrupar país/categoría&Agregación sobre arreglo anidado\\\hline
 Q2&Filtrar órdenes completadas desde 2026; ordenar y Top 1\,000&Probar ordenamiento y memoria temporal\\\hline
-Perfiles&A: 4 CPU/4096 MB; B: 2 CPU/2048 MB; C: 1 CPU/1024 MB&Límites por contenedor\\\hline
+Perfiles declarados&A: 4 CPU/4096 MB; B: 2 CPU/2048 MB; C: 1 CPU/1024 MB&Límites Compose por contenedor; swap igual a memoria y swappiness 0\\\hline
 Matriz&2 motores $\times$ 3 perfiles $\times$ 3 consultas por motor $\times$ 3 concurrencias&54 celdas $\times$ 3 = 162 filas\\\hline
 Ventana&60 s warmup, 300 s medición, 60 s cooldown&Aplicada por fila\\\hline
 \end{tabularx}
 \end{center}
 
 \subsection{Host e instrumentación}
-Los metadatos registran WSL2 sobre kernel Linux 6.18.58.1, arquitectura x86\_64, 12 CPU lógicas visibles, 8.17 GB de memoria total visible, cgroups v2 y Python 3.14.4. Docker Desktop registró Engine 29.10.1. Las imágenes de los motores fueron \code{mongo:9.0.8} y \code{postgres:18.7}. Prometheus, cAdvisor y Node Exporter monitorearon recursos. Estos límites son del contenedor y los resultados describen esta instalación, no un host de producción. Docker documenta la aplicación de límites de CPU y memoria a nivel de contenedor.\footnote{Docker Inc., \href{https://docs.docker.com/engine/containers/resource_constraints/}{Resource constraints}.}
+Los metadatos registran WSL2 sobre kernel Linux 6.18.58.1, arquitectura x86\_64, 12 CPU lógicas visibles, 8.17 GB de memoria visible, cgroups v2 y Python 3.14.4. Docker Desktop registró Engine 29.10.1; se usaron \code{mongo:9.0.8} y \code{postgres:18.7}. Prometheus raspó métricas expuestas por cAdvisor y Node Exporter. Las figuras CFS y RSS se restringen a Q1 para no mezclar tareas distintas. Los límites de CPU, memoria y swap están declarados en Compose; sin embargo, la instantánea guardada al cierre contiene solo los dos contenedores del perfil C, no una inspección de A y B en cada celda. El resultado describe este equipo y configuración, no un host de producción. Docker documenta límites por contenedor.\footnote{Docker Inc., \href{https://docs.docker.com/engine/containers/resource_constraints/}{Resource constraints}.}
+
+\section{Bitácora de decisiones técnicas}
+La secuencia importa porque explica por qué se conservó una repetición independiente y por qué las filas fallidas siguen visibles en vez de desaparecer de los resúmenes.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{|B{2.0cm}|Y|Y|}\hline
+\rowcolor{surface}Fecha UTC&Problema encontrado y decisión tomada&Consecuencia para la evidencia\\\hline
+6 dic.&Algunas etiquetas iniciales de imágenes no existían y el objetivo Node Exporter tardó en quedar disponible. Se fijaron versiones publicadas y se esperó la salud de la telemetría antes de preparar los perfiles.&Las versiones finalmente usadas quedan en metadatos; la preparación cargó el corpus en las bases de la matriz.\\\hline
+8 dic.&El montaje del disco D: falló intermitentemente en WSL y PostgreSQL C se cerró durante la preparación. Se mantuvo la repetición en una copia y espacio Compose propios, y se cargó de nuevo el almacén faltante.&La segunda corrida y sus contenedores no se mezclaron con la primera.\\\hline
+8 dic.&Hubo fallos de autenticación para limpiar caché y workers que no terminaron en la frontera de medición. Se conservaron los estados de error en el CSV/log y se destinó un archivo nuevo a la repetición corregida; no se reescribieron los resultados anteriores.&Las filas fallidas quedaron identificadas y no se usaron como latencias exitosas.\\\hline
+9 dic.&La ejecución se interrumpió con 115 filas ya registradas. Se retomó con \code{--resume --skip-prepare}; el orquestador completó y validó las 162 claves esperadas.&La matriz final queda completa, con 129 ok, 5 spill, 7 error y 21 OOM.\\\hline
+\end{tabularx}
+\end{center}
+La bitácora del repositorio registra las reanudaciones y el cierre de matriz. La decisión de resumir medianas por celda conserva las tres repeticiones disponibles; solo se excluyen error y OOM de las comparaciones de rendimiento, no del conteo de estabilidad.
 
 \section{Resultados consolidados}
 \subsection{Estado de las 162 filas}
@@ -89,71 +104,174 @@ C&PostgreSQL&0&5&1&21\\\bottomrule
 \end{tabular}
 \end{center}
 
-\subsection{Q1: comparación en el perfil base}
-La tabla presenta la mediana de tres repeticiones por celda. Con concurrencia 1, la P95 de PostgreSQL fue 2.53 s frente a 1.96 s en MongoDB. Con concurrencia 10, fue 32.83 s frente a 11.62 s; el throughput mediano fue 0.487 frente a 0.933 QPS. A concurrencia 50 no hay comparación: PostgreSQL terminó sus tres filas con error, mientras MongoDB sí completó.
+\subsection{Q1: agregación de artículos en A, B y C}
+P50 es la mediana de las latencias de consulta de una repetición: la mitad de las observaciones quedó en o por debajo de ese valor y la otra mitad en o por encima. P95 y P99 muestran la cola más lenta. Cada tabla presenta, para cada combinación, la mediana de los percentiles y el throughput de las tres repeticiones. En CFS se muestra la mediana del incremento del contador de throttling en segundos. Las filas error/OOM quedan sin percentiles; no se convierten en cero. En PostgreSQL C, C=10 resume solo las dos filas spill y deja visible el error restante.
 
-\begin{center}\small
-\begin{tabular}{llrrrr}\toprule
-Motor&Clientes&QPS mediana&P95 (ms)&P99 (ms)&Estado\\\midrule
-MongoDB&1&0.570&1\,961&2\,242&ok: 3\\
-MongoDB&10&0.933&11\,620&11\,895&ok: 3\\
-MongoDB&50&0.827&64\,596&67\,179&ok: 3\\
-PostgreSQL&1&0.463&2\,533&2\,743&ok: 3\\
-PostgreSQL&10&0.487&32\,832&33\,761&ok: 3\\
-PostgreSQL&50&--&--&--&error: 3\\\bottomrule
+\textbf{Perfil A (4 CPU / 4096 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrrl}\toprule
+Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Mongo&1&0.570&1.721&1.961&2.242&0.000&ok:3\\
+Mongo&10&0.933&10.506&11.620&11.895&1896.579&ok:3\\
+Mongo&50&0.827&57.532&64.596&67.179&2329.824&ok:3\\
+PostgreSQL&1&0.463&2.107&2.533&2.743&3.443&ok:3\\
+PostgreSQL&10&0.487&12.996&32.832&33.761&2054.563&ok:3\\
+PostgreSQL&50&--&--&--&--&--&error:3\\\bottomrule
 \end{tabular}
 \end{center}
 
-Las dos celdas comparables apuntan a menor latencia de cola en MongoDB para esta agregación del perfil base. Aun así, la P95 de MongoDB crece a 64.6 s con 50 clientes: completar las consultas no significa mantener un tiempo de respuesta adecuado para una interacción en línea. El aumento al pasar de 1 a 10 clientes también muestra que throughput y latencia deben leerse juntos.
-
-\begin{figure}[H]\centering
-\IfFileExists{results/repeticion2/figures/p95-q1-baseline.png}{\includegraphics[width=0.82\linewidth]{results/repeticion2/figures/p95-q1-baseline.png}}{\fbox{Gráfica pendiente}}
-\caption{P95 de Q1 en perfil A. La celda PostgreSQL a 50 clientes no tiene medición válida.}\end{figure}
-
-\subsection{Q2: variantes de memoria}
-En MongoDB, la P95 mediana de \code{allowDiskUse} OFF/ON fue 998/591 ms a concurrencia 1, 3\,506/3\,498 ms a 10 y 18\,704/27\,295 ms a 50. La variante ON fue mejor en el primer punto, prácticamente igual en el segundo y peor en el tercero. En PostgreSQL, \code{work\_mem=64 MB} tampoco fue siempre más rápido que 4 MB.
-
-\begin{center}\small
-\begin{tabular}{lrrr}\toprule
-Motor y variante&P95 C=1 (ms)&P95 C=10 (ms)&P95 C=50 (ms)\\\midrule
-MongoDB, allowDiskUse OFF&998&3\,506&18\,704\\
-MongoDB, allowDiskUse ON&591&3\,498&27\,295\\
-PostgreSQL, work\_mem 4 MB&586&7\,603&60\,898\\
-PostgreSQL, work\_mem 64 MB&793&15\,206&39\,708\\\bottomrule
+\newpage
+\textbf{Perfil B (2 CPU / 2048 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrrl}\toprule
+Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Mongo&1&0.347&2.851&3.241&3.442&15.447&ok:3\\
+Mongo&10&0.457&20.701&26.393&27.012&2547.384&ok:3\\
+Mongo&50&0.333&121.408&137.419&140.600&2946.611&ok:3\\
+PostgreSQL&1&0.383&2.536&2.987&3.797&511.187&ok:3\\
+PostgreSQL&10&0.347&22.297&45.187&47.155&2243.570&ok:3\\
+PostgreSQL&50&--&--&--&--&--&error:3\\\bottomrule
 \end{tabular}
 \end{center}
 
-Así, no aparece una configuración Q2 ganadora para todos los niveles de concurrencia. En los planes MongoDB de Q2 sí se observó \code{IXSCAN}; en Q1 se registró \code{COLLSCAN}. El plan Q2 examinó 250\,321 documentos para devolver el Top 1\,000 y no indicó spill.
+\textbf{Perfil C (1 CPU / 1024 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrrl}\toprule
+Motor&C&QPS&P50 (s)&P95 (s)&P99 (s)&CFS (s)&Estado\\\midrule
+Mongo&1&0.283&3.638&4.407&4.980&132.527&ok:3\\
+Mongo&10&0.180&50.005&53.602&57.095&2883.107&ok:3\\
+Mongo&50&0.167&256.499&286.538&296.995&3237.693&ok:3\\
+PostgreSQL&1&0.050&18.228&31.916&31.916&147.220&spill:3\\
+PostgreSQL&10&0.010&288.727&289.680&289.680&831.054&spill:2,error:1\\
+PostgreSQL&50&--&--&--&--&--&OOM:3\\\bottomrule
+\end{tabular}
+\end{center}
+
+La trayectoria de MongoDB respalda la primera parte de la hipótesis: al pasar de A a C, su P95 de Q1 crece de 1.96 a 4.41 segundos con un cliente, de 11.62 a 53.60 segundos con diez y de 64.60 a 286.54 segundos con cincuenta. El throughput cae a la vez en los tres niveles. PostgreSQL presenta un cuadro más frágil: en A y B sus tres repeticiones de Q1 a 50 clientes terminan con error; en C aparecen spill con 1 y 10 clientes y OOM con 50. El resultado sugiere que el margen de recursos condiciona la viabilidad de esta agregación, pero como CPU y memoria disminuyen juntas no permite atribuir el deterioro a una sola de ellas.
+
+\subsection{Q2: ordenamiento, Top-1\,000 y memoria}
+Q2 pone a prueba la clasificación de órdenes completadas y el uso de memoria durante el ordenamiento. Las dos variantes de cada motor ejecutan el mismo cuerpo de consulta; cambia el ajuste indicado. Como en Q1, las latencias que siguen son segundos y resumen las repeticiones válidas.
+
+\textbf{Perfil A (4 CPU / 4096 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrl}\toprule
+Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Mongo OFF&1&1.310&0.752&0.998&1.215&ok:3\\
+Mongo OFF&10&3.460&2.825&3.506&4.177&ok:3\\
+Mongo OFF&50&3.303&14.799&18.704&20.920&ok:3\\
+Mongo ON&1&1.970&0.496&0.591&0.656&ok:3\\
+Mongo ON&10&3.597&2.615&3.498&3.974&ok:3\\
+Mongo ON&50&2.197&22.102&27.295&29.697&ok:3\\
+PostgreSQL 4 MB&1&2.043&0.479&0.586&0.654&ok:3\\
+PostgreSQL 4 MB&10&2.583&2.877&7.603&8.587&ok:3\\
+PostgreSQL 4 MB&50&1.153&43.181&60.898&63.473&ok:3\\
+PostgreSQL 64 MB&1&1.653&0.589&0.793&0.929&ok:3\\
+PostgreSQL 64 MB&10&1.330&6.099&15.206&16.331&ok:3\\
+PostgreSQL 64 MB&50&1.633&31.410&39.708&41.375&ok:3\\\bottomrule
+\end{tabular}
+\end{center}
+
+\newpage
+\textbf{Perfil B (2 CPU / 2048 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrl}\toprule
+Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Mongo OFF&1&0.367&2.771&3.413&3.644&ok:3\\
+Mongo OFF&10&0.633&15.102&17.492&17.803&ok:3\\
+Mongo OFF&50&0.497&92.201&113.497&118.104&ok:3\\
+Mongo ON&1&0.330&2.976&3.512&3.833&ok:3\\
+Mongo ON&10&0.633&15.235&17.394&17.589&ok:3\\
+Mongo ON&50&0.500&67.596&110.009&116.400&ok:3\\
+PostgreSQL 4 MB&1&1.607&0.600&0.762&0.882&ok:3\\
+PostgreSQL 4 MB&10&1.397&5.696&11.994&12.702&ok:3\\
+PostgreSQL 4 MB&50&1.310&40.435&46.100&50.538&ok:3\\
+PostgreSQL 64 MB&1&1.643&0.596&0.723&0.804&ok:3\\
+PostgreSQL 64 MB&10&1.403&5.778&11.999&12.608&ok:3\\
+PostgreSQL 64 MB&50&1.323&40.302&45.994&49.419&ok:3\\\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Perfil C (1 CPU / 1024 MiB)}\\
+\begin{center}\scriptsize
+\begin{tabular}{lrrrrrl}\toprule
+Motor/ajuste&C&QPS&P50 (s)&P95 (s)&P99 (s)&Estado\\\midrule
+Mongo OFF&1&0.077&13.062&14.211&14.944&ok:3\\
+Mongo OFF&10&0.133&65.693&69.699&69.701&ok:3\\
+Mongo OFF&50&0.167&182.014&182.120&182.212&ok:3\\
+Mongo ON&1&0.073&12.896&14.348&14.998&ok:3\\
+Mongo ON&10&0.133&65.004&75.510&75.510&ok:3\\
+Mongo ON&50&0.167&175.082&175.186&175.255&ok:3\\
+PostgreSQL 4 MB&1&--&--&--&--&OOM:3\\
+PostgreSQL 4 MB&10&--&--&--&--&OOM:3\\
+PostgreSQL 4 MB&50&--&--&--&--&OOM:3\\
+PostgreSQL 64 MB&1&--&--&--&--&OOM:3\\
+PostgreSQL 64 MB&10&--&--&--&--&OOM:3\\
+PostgreSQL 64 MB&50&--&--&--&--&OOM:3\\\bottomrule
+\end{tabular}
+\end{center}
+
+Los datos no muestran una opción de memoria que mejore siempre Q2. En A, permitir disco en MongoDB reduce P95 con un cliente, cambia poco con diez y la eleva con cincuenta; \code{work\_mem=64 MB} también supera o empeora a 4 MB según la concurrencia. En B, las diferencias entre los ajustes de PostgreSQL son pequeñas y el sentido cambia respecto a A. En C, MongoDB completa las 18 celdas Q2 aunque con colas largas, mientras PostgreSQL termina sus 18 celdas con OOM. El límite del perfil pesa más que una conclusión aislada sobre el tamaño de \code{work\_mem}.
+
+Los planes MongoDB de Q2 muestran \code{IXSCAN} para el filtro indexado y luego lectura/ordenamiento; se examinaron 250\,321 documentos para devolver el Top 1\,000, sin spill en esas capturas. Q1 usa \code{COLLSCAN}. Los planes ayudan a explicar qué trabajo realizó el motor, pero no prueban por sí solos la causa de cada latencia.
 
 \section{Recursos y planes de ejecución}
-En Q1/perfil A/concurrencia 1 y 10, las métricas auxiliares resumen CPU mediana por mil documentos en 0.006 s para MongoDB y 0.014 s para PostgreSQL. RSS pico normalizado por mil documentos del corpus: 1.67 MiB y 0.59 MiB, respectivamente. Es un pico dividido entre el tamaño del corpus, no memoria asignada a cada documento. En el plan PostgreSQL Q1 del perfil C se registraron 190\,038 bloques temporales leídos y 190\,265 escritos. Esa captura EXPLAIN es evidencia diagnóstica, distinta de la suma de trabajo ocurrido durante la ventana medida.
+El playbook pide P99 frente a concurrencia, throttling frente a throughput y RSS frente a concurrencia. Las tres figuras siguientes fijan Q1 para que los cambios de perfil y motor se lean con una carga constante. Cada punto o curva resume las repeticiones válidas; las combinaciones error/OOM no aparecen como ceros. El contador CFS (cuota de CPU aplicada por cgroups) mide segundos acumulados de throttling durante la ventana, no es la latencia ni un porcentaje de CPU. Prometheus/cAdvisor reportó telemetría observada en 141 de 162 filas auxiliares; las 21 filas incompletas corresponden a las filas OOM, para las que no se dibuja un valor de CFS.
 
 \begin{figure}[H]\centering
-\begin{subfigure}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{results/repeticion2/figures/rss-vs-concurrency.png}\caption{RSS y concurrencia}\end{subfigure}\hfill
-\begin{subfigure}{0.48\linewidth}\centering\includegraphics[width=\linewidth]{results/repeticion2/figures/throttling-vs-qps.png}\caption{Throttling y QPS}\end{subfigure}
-\caption{Gráficas derivadas de las métricas auxiliares de la repetición; deben leerse junto al estado de cada celda.}\end{figure}
+\includegraphics[width=0.95\linewidth]{results/repeticion2/figures/p99-q1-vs-concurrency.png}
+\caption{P99 de Q1 por concurrencia y perfil. La escala vertical es logarítmica para hacer legibles las colas de A, B y C; las líneas incompletas reflejan estados error/OOM sin percentil válido.}\end{figure}
 
-MongoDB Q1 usó barrido de colección. Su Q2 recurrió a un índice y luego leyó y ordenó documentos. PostgreSQL Q1 incluyó \code{Seq Scan}, \code{Function Scan}, joins y agregación; en el plan severo aparece actividad temporal considerable. PostgreSQL Q2 incluyó \code{Seq Scan}, ordenamiento y límite. Los planes ayudan a describir el trabajo físico, pero una captura aislada no demuestra la causa única de una diferencia temporal. PostgreSQL documenta \code{jsonb\_array\_elements} como función para expandir arreglos; MongoDB documenta el comportamiento de las etapas de agregación cuando se habilita el uso temporal de disco.\footnote{PostgreSQL, \href{https://www.postgresql.org/docs/current/functions-json.html}{JSON functions and operators} y \href{https://www.postgresql.org/docs/current/sql-explain.html}{EXPLAIN}. MongoDB, \href{https://www.mongodb.com/docs/manual/core/aggregation-pipeline-limits/}{Aggregation pipeline limits}.}
+\begin{figure}[H]\centering
+\includegraphics[width=0.78\linewidth]{results/repeticion2/figures/cfs-q1-vs-qps.png}
+\caption{Throttling CFS y throughput de Q1. Los colores distinguen motor y los símbolos, perfil. La asociación no demuestra causalidad: CPU y memoria se limitaron conjuntamente.}\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.78\linewidth]{results/repeticion2/figures/rss-q1-vs-concurrency.png}
+\caption{RSS máximo mediano de Q1 por concurrencia. Se excluyen las celdas error/OOM, que no forman una medida comparable de rendimiento.}\end{figure}
+
+Para M3, el CSV auxiliar informa CPU-segundos por cada mil documentos procesados y pico RSS normalizado por cada mil órdenes del corpus. El segundo denominador es el tamaño fijo del corpus, no los documentos procesados en esa repetición; por eso también se informa el RSS máximo del CSV principal.
+\begin{center}\small
+\begin{tabular}{llrrrr}\toprule
+Perfil&Motor&Filas telem.&CPU s/1\,000&RSS pico med. (MiB)&RSS MiB/1\,000 corpus\\\midrule
+A&MongoDB&9&0.0090&860.25&1.720\\
+A&PostgreSQL&6&0.0145&295.65&0.591\\
+B&MongoDB&9&0.0090&864.97&1.730\\
+B&PostgreSQL&6&0.0115&294.42&0.589\\
+C&MongoDB&9&0.0110&663.60&1.327\\
+C&PostgreSQL&5&0.0200&102.76&0.206\\\bottomrule
+\end{tabular}
+\end{center}
+Las diferencias de RSS no deben leerse solas como eficiencia: el perfil C de PostgreSQL solo aporta cinco filas válidas de Q1 y tiene spill/error, mientras las combinaciones restantes terminan en OOM. Tampoco se puede separar cuánto aporta CPU y cuánto memoria, pues ambos límites cambian de forma simultánea entre A, B y C.
+
+Los planes guardados cubren A y C, no B. En Q1 de PostgreSQL C, \code{EXPLAIN ANALYZE BUFFERS} registra 190\,038 bloques temporales leídos y 190\,265 escritos; la captura es diagnóstica y se ejecutó fuera de la ventana medida. MongoDB Q1 usa \code{COLLSCAN}; MongoDB Q2 presenta \code{IXSCAN} por el filtro indexado y luego ordenamiento. PostgreSQL Q1 incluye \code{Seq Scan}, \code{Function Scan}, joins y agregación; Q2 incluye \code{Seq Scan}, ordenamiento y límite. Los planes describen operadores y buffers, pero una captura aislada no prueba la causa única de una diferencia de latencia. PostgreSQL documenta \code{jsonb\_array\_elements}; MongoDB documenta los límites de las etapas de agregación.\footnote{PostgreSQL, \href{https://www.postgresql.org/docs/current/functions-json.html}{JSON functions and operators} y \href{https://www.postgresql.org/docs/current/sql-explain.html}{EXPLAIN}. MongoDB, \href{https://www.mongodb.com/docs/manual/core/aggregation-pipeline-limits/}{Aggregation pipeline limits}.}
 
 \section{Conclusión aplicada}
-Para Q1, que expande artículos anidados y agrupa resultados, MongoDB mostró menor P95 y mayor throughput en las comparaciones válidas del perfil base, sobre todo con diez clientes. PostgreSQL JSONB también completó las celdas con concurrencia 1 y 10, aunque con mayor latencia; a 50 clientes las tres repeticiones Q1 fallaron en A y B. Para una aplicación de órdenes que ejecute agregaciones semejantes, esta evidencia convierte a MongoDB en el punto de partida más favorable en el perfil ensayado.
+La hipótesis queda apoyada solo en parte y de forma dependiente de la carga. En Q1, al pasar de A a C aumentan las colas y cae el throughput; MongoDB completa las celdas de esta matriz, aunque su P95 llega a 286.54 segundos a 50 clientes en C. PostgreSQL conserva mediciones Q1 en A/B con 1 y 10 clientes, pero registra errores a 50; en C hay spill a 1/10 y OOM a 50. En Q2, el cambio de \code{allowDiskUse} o \code{work\_mem} produce resultados distintos según perfil y concurrencia, sin una opción que gane consistentemente. En C, todas las combinaciones PostgreSQL Q2 terminan en OOM, aunque MongoDB completa esas pruebas con latencias altas.
 
-La corrida no demuestra superioridad general. Q2 y los perfiles restringidos muestran que los resultados dependen del patrón de acceso, la memoria de trabajo y la concurrencia. En el perfil C, PostgreSQL acumuló 21 OOM, cinco spill y un error; los OOM indican que esas combinaciones no se sostuvieron con los límites aplicados. Pero CPU y memoria se redujeron a la vez entre perfiles, por lo que no se puede aislar cuál de los dos límites produjo cada degradación. Los errores tampoco deben interpretarse como latencias altas: son celdas no comparables en rendimiento.
+Aplicado a un sistema de órdenes con agregaciones sobre artículos anidados, MongoDB es el punto de partida más defendible para Q1 en el equipo medido; para tráfico interactivo conviene limitar concurrencia o preparar agregados previos, porque completar una consulta no significa responder rápido. PostgreSQL JSONB sí completa Q2 en A y B, pero Q1 y el perfil severo exigen margen adicional y revisión de los planes/temporales. La conclusión útil no es que un motor gane siempre, sino que la decisión debe fijarse por patrón de consulta y por el límite de recursos con el que se desplegará.
 
-La recomendación aplicada es limitar la concurrencia interactiva de Q1, evaluar preagregación si se necesita responder a 50 clientes y revisar consumo temporal/memoria antes de desplegar PostgreSQL JSONB con límites estrechos. Todo resultado está acotado a este corpus, versiones, consultas, índices, host y configuración; cambios en cualquiera de ellos pueden alterar la comparación.
+La corrida no separa causalmente CPU de memoria, no demuestra el comportamiento en un servidor de producción y no documenta la salida de la validación de igualdad entre motores. Las conclusiones quedan acotadas al corpus, índices, versiones, límites declarados, host y cobertura de telemetría registrados.
 
 \section{Trazabilidad y límites de evidencia}
-El CSV principal permite recalcular estados y métricas fila por fila; el CSV auxiliar registra CPU/RSS y estado de telemetría; los planes JSON muestran operadores y valores del EXPLAIN; el log conserva orden de ejecución y cierre de matriz. Las figuras incluidas son gráficos calculados desde esos archivos. No se encontraron capturas originales de Docker Desktop o de la terminal entre los artefactos disponibles.
+El CSV principal permite recalcular percentiles y estados fila por fila; el auxiliar conserva CPU, RSS y marca de telemetría; los planes JSON guardan las capturas de ejecución; y el log muestra interrupciones, reanudación y cierre de matriz. Las figuras son gráficas calculadas desde CSV, no capturas de pantalla. No se localizaron capturas originales de Docker Desktop o terminal entre los artefactos de esta repetición; el playbook permite aportar logs como evidencia y esos logs sí se conservan.
 
-Los archivos permiten revisar la consistencia interna y repetir cálculos, pero no certifican externamente las condiciones del equipo durante toda la corrida. CPU y memoria variaron juntas. Asimismo, las métricas de recursos dependen de la cobertura de cAdvisor. Antes de dimensionar producción sería necesario repetir bajo condiciones controladas e intervenir CPU y memoria por separado.
+\subsection{Alineación con el playbook y faltantes verificables}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{|B{2.7cm}|Y|Y|}\hline
+\rowcolor{surface}Requisito&Qué hay en esta entrega&Alcance o falta\\\hline
+Host y perfiles&WSL2, Docker, motores, límites declarados A/B/C y hash del corpus.&La instantánea al cierre solo guarda MongoDB C y PostgreSQL C; no se guardó inspección efectiva de A/B por celda.\\\hline
+Matriz&162 filas completas, tres repeticiones; se desglosaron las variantes de Q2.&La matriz amplía el esquema base del playbook de 108 a 162 filas al separar dos ajustes de Q2 por motor.\\\hline
+P50/P95/P99, QPS&Tablas Q1 por perfil y Q2 por ajuste/perfil, con estados visibles.&Las estadísticas de error/OOM se excluyen de las tablas de latencia y se conservan en los conteos.\\\hline
+CFS, Prometheus y RSS&141 filas tienen telemetría observada; gráficas de Q1 y tabla de recursos.&En 21 OOM no hay telemetría completa; RSS/1\,000 del auxiliar usa órdenes del corpus como denominador.\\\hline
+Planes&Doce planes JSON de A y C para MongoDB y PostgreSQL.&No se capturó el plan del perfil B; los planes son diagnósticos y no se mezclan con las ventanas medidas.\\\hline
+Equivalencia&Se conserva \code{validate\_equivalence.py} para comparar grupos Q1 y Top-1\,000 Q2.&No hay salida guardada que pruebe que se ejecutó en esta repetición; no se declara igualdad verificada.\\\hline
+Evidencia&CSV, bitácora de ejecución, metadatos, planes y gráficos derivados.&No se hallaron capturas de pantalla originales; no se reemplazan por imágenes ilustrativas.\\\hline
+\end{tabularx}
+\end{center}
 
-\begin{itemize}
-\item Matriz: \href{results/repeticion2/benchmark_results_run2_fixed.csv}{CSV principal}.
-\item Recursos: \href{results/repeticion2/benchmark_results_run2_fixed_extra_metrics.csv}{CSV auxiliar}.
-\item Host, imágenes y límites: \href{results/repeticion2/run_metadata.json}{metadatos}.
-\item Planes y bitácora: \code{results/repeticion2/plans/} y \code{results/repeticion2/logs/execution.log}.
-\item Análisis automático: \href{results/repeticion2/reports/generated-analysis.md}{reporte de tablas}.
-\end{itemize}
+Al revisar el contrato de consulta también aparece una diferencia que debe quedar visible. El playbook describe Q2 usando \code{payment.final\_total}; la implementación usa \code{payment.totals.total}, que es el campo existente en el corpus generado. Se añadió además un desempate por \code{order\_id} para fijar el Top-1\,000 cuando los totales coinciden. Los índices siguen el propósito del playbook: MongoDB indexa \code{timestamp} y \code{order\_id} por separado; PostgreSQL crea la clave primaria y un B-tree sobre la marca temporal JSONB, sin indexar el total ordenado. Q1 también devuelve los grupos ordenados. Estas decisiones y diferencias delimitan qué comparación realmente mide esta corrida.
+
+Para comprobar la evidencia están disponibles la \href{results/repeticion2/benchmark_results_run2_fixed.csv}{matriz principal}, las \href{results/repeticion2/benchmark_results_run2_fixed_extra_metrics.csv}{métricas auxiliares} y los \href{results/repeticion2/run_metadata.json}{metadatos del host e imágenes}. Los planes están en \code{results/repeticion2/plans/}; la bitácora completa en \code{results/repeticion2/logs/execution.log}; y el \href{results/repeticion2/reports/generated-analysis.md}{análisis automático} consolida las tablas.
 
 \appendix
 \section{Consultas efectivamente ejecutadas}
@@ -232,7 +350,7 @@ LIMIT 1000
 \end{tcolorbox}
 El runner midió esta misma consulta como \code{Q2\_WM4MB} con \code{work\_mem=4MB} y como \code{Q2\_WM64MB} con \code{work\_mem=64MB}. Las consultas son las definiciones del benchmark; el corpus, en cambio, es sintético y determinista, generado para la práctica.
 
-\section{Qué respalda cada artefacto}
+\subsection{Qué respalda cada artefacto}
 \begin{center}\small
 \begin{tabularx}{\linewidth}{|B{2.8cm}|Y|Y|}\hline
 \rowcolor{surface}Artefacto&Permite revisar&No demuestra por sí solo\\\hline

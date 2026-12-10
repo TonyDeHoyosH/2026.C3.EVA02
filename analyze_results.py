@@ -85,82 +85,85 @@ def summarize_plan(path: Path) -> str:
 
 
 def save_charts(rows, figures: Path):
+    """Plot Q1 only so engine/profile comparisons hold the workload fixed."""
     figures.mkdir(parents=True, exist_ok=True)
-    rows = [row for row in rows if row["status"] in VALID_METRIC_STATUSES]
+    rows = [row for row in rows if row["query_id"] == "Q1" and row["status"] in VALID_METRIC_STATUSES]
     palette = {"mongodb": "#157a6e", "postgresql": "#bd5b24"}
     line_styles = {"PROFILE_A_BASELINE": "-", "PROFILE_B_MEDIUM": "--", "PROFILE_C_SEVERE": ":"}
-    queries = sorted({row["query_id"] for row in rows})
+    markers = {"PROFILE_A_BASELINE": "o", "PROFILE_B_MEDIUM": "s", "PROFILE_C_SEVERE": "^"}
+    profiles = tuple(PROFILE_SLUGS.values())
 
-    fig, axes = plt.subplots(1, max(1, len(queries)), figsize=(7 * max(1, len(queries)), 5), squeeze=False)
-    for ax, query_id in zip(axes[0], queries):
-        for engine in ("mongodb", "postgresql"):
-            for profile in PROFILE_SLUGS.values():
-                points = []
-                for concurrency in (1, 10, 50):
-                    values = [number(row["latency_p99_ms"]) for row in rows
-                              if row["engine"] == engine and row["profile"] == profile
-                              and row["query_id"] == query_id and int(row["concurrency"]) == concurrency]
-                    value = med(values)
-                    if value is not None:
-                        points.append((concurrency, value))
-                if points:
-                    ax.plot([x for x, _ in points], [y for _, y in points], marker="o",
-                            color=palette[engine], linestyle=line_styles[profile],
-                            label=f"{engine} / {profile.replace('PROFILE_', '')}")
-        ax.set_title(f"P99 por concurrencia · {query_id}")
-        ax.set_xlabel("Concurrencia (clientes)")
-        ax.set_ylabel("Latencia P99 (ms)")
-        ax.set_xticks((1, 10, 50))
-        ax.grid(True, alpha=0.25)
-        ax.legend(fontsize=7)
-    fig.tight_layout()
-    fig.savefig(figures / "p99-vs-concurrency.svg", format="svg")
-    fig.savefig(figures / "p99-vs-concurrency.png", dpi=170)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(8.2, 5.2))
     for engine in ("mongodb", "postgresql"):
-        xs, ys = [], []
-        for row in rows:
-            if row["engine"] == engine:
-                x, y = number(row["throughput_qps"]), number(row["cpu_throttled_seconds"])
-                if x is not None and y is not None:
-                    xs.append(x)
-                    ys.append(y)
-        ax.scatter(xs, ys, alpha=0.65, color=palette[engine], label=engine)
-    ax.set_title("Throttling CFS frente a throughput")
-    ax.set_xlabel("Throughput (queries/s)")
-    ax.set_ylabel("CPU CFS throttled (s por corrida)")
-    ax.grid(True, alpha=0.25)
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(figures / "throttling-vs-qps.svg", format="svg")
-    fig.savefig(figures / "throttling-vs-qps.png", dpi=170)
-    plt.close(fig)
-
-    fig, ax = plt.subplots(figsize=(8, 5))
-    for engine in ("mongodb", "postgresql"):
-        for query_id in queries:
+        for profile in profiles:
             points = []
             for concurrency in (1, 10, 50):
-                values = [number(row["max_rss_mb"]) for row in rows if row["engine"] == engine
-                          and row["query_id"] == query_id and int(row["concurrency"]) == concurrency]
-                value = med(values)
+                group = [row for row in rows if row["engine"] == engine and row["profile"] == profile
+                         and int(row["concurrency"]) == concurrency]
+                value = med([number(row["latency_p99_ms"]) for row in group])
                 if value is not None:
                     points.append((concurrency, value))
             if points:
-                ax.plot([x for x, _ in points], [y for _, y in points], marker="o",
-                        color=palette[engine], linestyle="-" if query_id == "Q1" else "--",
-                        label=f"{engine} / {query_id}")
-    ax.set_title("RSS máximo frente a concurrencia")
+                ax.plot([x for x, _ in points], [y for _, y in points], marker=markers[profile],
+                        color=palette[engine], linestyle=line_styles[profile],
+                        label=f"{engine} / {profile.replace('PROFILE_', '')}")
+    ax.set_title("Q1: P99 al aumentar concurrencia y contención")
     ax.set_xlabel("Concurrencia (clientes)")
-    ax.set_ylabel("RSS máximo (MiB)")
+    ax.set_ylabel("Latencia P99 (ms, escala logarítmica)")
+    ax.set_xticks((1, 10, 50))
+    ax.set_yscale("log")
+    ax.grid(True, which="both", alpha=0.25)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(figures / "p99-q1-vs-concurrency.png", dpi=190)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(8.2, 5.2))
+    for engine in ("mongodb", "postgresql"):
+        for profile in profiles:
+            xs, ys = [], []
+            for concurrency in (1, 10, 50):
+                group = [row for row in rows if row["engine"] == engine and row["profile"] == profile
+                         and int(row["concurrency"]) == concurrency]
+                x = med([number(row["throughput_qps"]) for row in group])
+                y = med([number(row["cpu_throttled_seconds"]) for row in group])
+                if x is not None and y is not None:
+                    xs.append(x)
+                    ys.append(y)
+            if xs:
+                ax.scatter(xs, ys, marker=markers[profile], color=palette[engine], s=58,
+                           label=f"{engine} / {profile.replace('PROFILE_', '')}")
+    ax.set_title("Q1: throttling CFS y throughput por perfil")
+    ax.set_xlabel("Throughput mediano (consultas/s)")
+    ax.set_ylabel("CFS throttled (s acumulados durante la ventana)")
+    ax.grid(True, alpha=0.25)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(figures / "cfs-q1-vs-qps.png", dpi=190)
+    plt.close(fig)
+
+    fig, ax = plt.subplots(figsize=(8.2, 5.2))
+    for engine in ("mongodb", "postgresql"):
+        for profile in profiles:
+            points = []
+            for concurrency in (1, 10, 50):
+                group = [row for row in rows if row["engine"] == engine and row["profile"] == profile
+                         and int(row["concurrency"]) == concurrency]
+                value = med([number(row["max_rss_mb"]) for row in group])
+                if value is not None:
+                    points.append((concurrency, value))
+            if points:
+                ax.plot([x for x, _ in points], [y for _, y in points], marker=markers[profile],
+                        color=palette[engine], linestyle=line_styles[profile],
+                        label=f"{engine} / {profile.replace('PROFILE_', '')}")
+    ax.set_title("Q1: RSS máximo por concurrencia y perfil")
+    ax.set_xlabel("Concurrencia (clientes)")
+    ax.set_ylabel("RSS máximo mediano (MiB)")
     ax.set_xticks((1, 10, 50))
     ax.grid(True, alpha=0.25)
-    ax.legend()
+    ax.legend(fontsize=8)
     fig.tight_layout()
-    fig.savefig(figures / "rss-vs-concurrency.svg", format="svg")
-    fig.savefig(figures / "rss-vs-concurrency.png", dpi=170)
+    fig.savefig(figures / "rss-q1-vs-concurrency.png", dpi=190)
     plt.close(fig)
 
 
@@ -177,6 +180,8 @@ def main() -> int:
     parser.add_argument("--metadata", type=Path, default=ROOT / "results" / "run_metadata.json")
     parser.add_argument("--extra-csv", type=Path, default=ROOT / "results" / "extra_metrics.csv")
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "reports" / "final-report.md")
+    parser.add_argument("--figures", type=Path, default=ROOT / "results" / "figures")
+    parser.add_argument("--plans", type=Path, default=ROOT / "results" / "plans")
     args = parser.parse_args()
     csv_path = args.csv if args.csv.is_absolute() else ROOT / args.csv
     errors = validate(csv_path)
@@ -192,28 +197,29 @@ def main() -> int:
         row["engine"], row["profile"], row["query_id"], row["concurrency"], row["run_number"]
     ) in valid_keys]
     out_path = args.out if args.out.is_absolute() else ROOT / args.out
-    figures = ROOT / "results" / "figures"
+    figures = args.figures if args.figures.is_absolute() else ROOT / args.figures
     save_charts(rows, figures)
     grouped = grouped_medians(rows)
     statuses = Counter(row["status"] for row in rows)
     by_engine = {engine: Counter(row["status"] for row in rows if row["engine"] == engine) for engine in ("mongodb", "postgresql")}
-    plan_dir = ROOT / "results" / "plans"
+    plan_dir = args.plans if args.plans.is_absolute() else ROOT / args.plans
     plan_files = sorted(path.name for path in plan_dir.glob("*.json") if path.name != "manifest.json") if plan_dir.exists() else []
     plan_summaries = [summarize_plan(plan_dir / name) for name in plan_files]
     extra_cpu = [number(row.get("cpu_seconds_per_1000_documents")) for row in extra]
     extra_rss = [number(row.get("rss_mb_per_1000_corpus_documents")) for row in extra]
-    paired_q1_extra = {
-        engine: [row for row in extra if (
-            row["engine"] == engine
-            and row["profile"] == "PROFILE_A_BASELINE"
-            and row["query_id"] == "Q1"
-            and row["concurrency"] in {"1", "10"}
-        )]
-        for engine in ("mongodb", "postgresql")
-    }
+    def q1_extra(profile, engine):
+        return [row for row in extra if row["profile"] == profile and row["engine"] == engine
+                and row["query_id"] == "Q1" and row.get("telemetry_status") == "observed"]
 
-    def paired_extra_median(engine, metric):
-        return med(number(row.get(metric)) for row in paired_q1_extra[engine])
+    def q1_perf(profile, engine):
+        return [row for row in valid_rows if row["profile"] == profile and row["engine"] == engine
+                and row["query_id"] == "Q1"]
+
+    def resource_median(profile, engine, metric):
+        return med(number(row.get(metric)) for row in q1_extra(profile, engine))
+
+    def rss_median(profile, engine):
+        return med(number(row.get("max_rss_mb")) for row in q1_perf(profile, engine))
 
     spill = Counter(row["disk_spill"] or "unknown" for row in rows)
     images = metadata.get("engines", {})
@@ -236,7 +242,8 @@ def main() -> int:
         f"- Host visible desde WSL: `{host}`; kernel `{kernel}`.",
         f"- CPU lógico visible: {metadata.get('logical_cpus_visible_to_wsl', 'not captured')}; memoria: `{metadata.get('memory_bytes_visible_to_wsl', 'not captured')}`.",
         f"- Motores declarados: MongoDB `{images.get('mongodb', 'not captured')}` y PostgreSQL `{images.get('postgresql', 'not captured')}`.",
-        f"- Perfiles efectivos registrados: {len(metadata.get('effective_containers', {}))} contenedores.",
+        f"- Perfiles presentes en la matriz: {', '.join(sorted({row['profile'] for row in rows}))}.",
+        f"- Instantánea de contenedores al cierre: {', '.join(sorted(metadata.get('effective_containers', {})))}; no verifica límites efectivos por cada celda.",
         f"- Dataset: {metadata.get('dataset', {}).get('records', 'not captured')} órdenes; SHA-256 `{metadata.get('dataset', {}).get('sha256', 'not captured')}`.",
         "",
         "## 2. Método de medición y verificación del baseline",
@@ -244,7 +251,8 @@ def main() -> int:
         "Se usaron órdenes sintéticas determinísticas, las mismas consultas en ambos motores, tres perfiles de CPU/memoria y concurrencias de 1, 10 y 50. Cada celda tuvo tres repeticiones. Q2 se separó en `query_id` para distinguir allowDiskUse/work_mem sin cambiar las columnas del CSV.",
         "",
         f"La matriz completa tiene {len(rows)} filas (54 celdas × 3 repeticiones). El ciclo fue flush de caché, warmup {metadata.get('measurement_protocol_seconds', {}).get('warmup', 'not captured')} s, medición {metadata.get('measurement_protocol_seconds', {}).get('measurement', 'not captured')} s y cooldown {metadata.get('measurement_protocol_seconds', {}).get('cooldown', 'not captured')} s.",
-        "El generador, runner y validador se conservan en este repositorio; el CSV de métricas permanece en el esquema fijo de 14 columnas.",
+        "El generador, runner y validador del esquema se conservan en este repositorio; el CSV de métricas permanece en el esquema fijo de 14 columnas.",
+        "El script `validate_equivalence.py` permite comparar los resultados de Q1 y Q2 en el perfil A, pero no se encontró una salida de esa validación en los artefactos de esta repetición. Por ello se describe el mismo corpus y la intención equivalente de las consultas, sin afirmar que una comprobación de igualdad de resultados haya quedado documentada.",
         "",
         "## 3. Resultados consolidados",
         "",
@@ -265,7 +273,7 @@ def main() -> int:
         "",
         "### Lectura aplicada del baseline",
         "",
-        f"En Q1, perfil A y concurrencia 1, MongoDB registró {shown(cell_value('mongodb', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('mongodb', 'Q1', 1, 'latency_p95_ms'))} ms; PostgreSQL registró {shown(cell_value('postgresql', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('postgresql', 'Q1', 1, 'latency_p95_ms'))} ms. A concurrencia 10, las P95 fueron {shown(cell_value('mongodb', 'Q1', 10, 'latency_p95_ms'))} ms y {shown(cell_value('postgresql', 'Q1', 10, 'latency_p95_ms'))} ms, respectivamente. En los dos puntos comparables, PostgreSQL terminó con spill y MongoDB mostró más throughput y menor latencia de cola.",
+        f"En Q1, perfil A y concurrencia 1, MongoDB registró {shown(cell_value('mongodb', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('mongodb', 'Q1', 1, 'latency_p95_ms'))} ms; PostgreSQL registró {shown(cell_value('postgresql', 'Q1', 1, 'throughput_qps'), 3)} QPS y P95 de {shown(cell_value('postgresql', 'Q1', 1, 'latency_p95_ms'))} ms. A concurrencia 10, las P95 fueron {shown(cell_value('mongodb', 'Q1', 10, 'latency_p95_ms'))} ms y {shown(cell_value('postgresql', 'Q1', 10, 'latency_p95_ms'))} ms, respectivamente. En ambos puntos las tres repeticiones de cada motor terminaron `ok`; MongoDB mostró mayor throughput y menor latencia de cola.",
         "",
         f"Para MongoDB Q1, la P95 subió de {shown(cell_value('mongodb', 'Q1', 1, 'latency_p95_ms'))} ms con un cliente a {shown(cell_value('mongodb', 'Q1', 50, 'latency_p95_ms'))} ms con cincuenta; el throughput mediano pasó de {shown(cell_value('mongodb', 'Q1', 10, 'throughput_qps'), 3)} QPS con diez clientes a {shown(cell_value('mongodb', 'Q1', 50, 'throughput_qps'), 3)} QPS con cincuenta. El patrón apunta a acumulación de espera: más clientes no produjeron más consultas terminadas en la misma proporción.",
         "",
@@ -278,15 +286,15 @@ def main() -> int:
         "",
         "### P99 frente a concurrencia",
         "",
-        "![P99 vs concurrencia](../figures/p99-vs-concurrency.svg)",
+        "![P99 de Q1 por concurrencia y perfil](../figures/p99-q1-vs-concurrency.png)",
         "",
         "### Throttling frente a throughput",
         "",
-        "![Throttling vs QPS](../figures/throttling-vs-qps.svg)",
+        "![Throttling CFS de Q1 frente a QPS](../figures/cfs-q1-vs-qps.png)",
         "",
         "### RSS frente a concurrencia",
         "",
-        "![RSS vs concurrencia](../figures/rss-vs-concurrency.svg)",
+        "![RSS de Q1 por concurrencia y perfil](../figures/rss-q1-vs-concurrency.png)",
         "",
         "## 5. Planes de ejecución",
         "",
@@ -299,25 +307,39 @@ def main() -> int:
         "",
         "Para comparar latencia se mantienen fijos motor, consulta, perfil y concurrencia; los resúmenes generales por motor mezclan cargas distintas y no se usan para declarar un ganador. La matriz reduce CPU y memoria juntas, así que no separa el efecto causal de cada recurso.",
         "",
-        "| Motor | Perfil | Query | Clientes | QPS mediana | P95 ms | P99 ms | Estado de repeticiones |",
-        "|---|---|---|---:|---:|---:|---:|---|",
+        "Cada celda resume la mediana de las tres repeticiones que terminaron como `ok` o `spill`. P50 es la mediana de latencia dentro de una repetición; P95 y P99 describen su cola. Los valores de latencia están en milisegundos.",
+        "",
+        "| Motor | Perfil | Query | Clientes | QPS mediana | P50 ms | P95 ms | P99 ms | Estado de repeticiones |",
+        "|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for (engine, profile, query_id, concurrency), values in sorted(grouped.items()):
-        if profile != "PROFILE_A_BASELINE":
-            continue
         counts = ", ".join(f"{status}:{count}" for status, count in values["statuses"].items())
-        lines.append(f"| {engine} | {profile} | {query_id} | {concurrency} | {values['throughput_qps'] if values['throughput_qps'] is not None else '—'} | {values['latency_p95_ms'] if values['latency_p95_ms'] is not None else '—'} | {values['latency_p99_ms'] if values['latency_p99_ms'] is not None else '—'} | {counts} |")
+        metric = lambda name: shown(values[name], 3) if values[name] is not None else "—"
+        lines.append(f"| {engine} | {profile} | {query_id} | {concurrency} | {metric('throughput_qps')} | {metric('latency_p50_ms')} | {metric('latency_p95_ms')} | {metric('latency_p99_ms')} | {counts} |")
     lines += [
         "",
         "### M2. Buffers, spill y OOM",
         "",
         f"El CSV contiene `{dict(spill)}` valores de `disk_spill`. `status=oom` se usa para el OOMKill del contenedor; no se infiere OOM a partir de una consulta lenta.",
         f"Hay {statuses['error']} corridas `error` y {statuses['oom']} corridas `oom`; consulta `logs/execution.log` para los detalles y evita usarlas como muestras de latencia o QPS.",
+        f"Prometheus/cAdvisor entregó telemetría observada en {sum(row.get('telemetry_status') == 'observed' for row in extra)} de {len(rows)} filas auxiliares; las restantes se marcaron incompletas y coinciden con las 21 OOM. La serie CFS es el incremento del contador durante la ventana; no equivale a latencia ni a porcentaje de CPU.",
         "",
         "### M3. Recursos por cada 1,000 documentos",
         "",
-        f"Para mantener comparable el mismo contraste Q1/perfil A de la lectura aplicada, se resumen las concurrencias 1 y 10. CPU mediana por 1,000 documentos: MongoDB {shown(paired_extra_median('mongodb', 'cpu_seconds_per_1000_documents'), 3)} s y PostgreSQL {shown(paired_extra_median('postgresql', 'cpu_seconds_per_1000_documents'), 3)} s. RSS pico normalizado por 1,000 documentos del corpus: MongoDB {shown(paired_extra_median('mongodb', 'rss_mb_per_1000_corpus_documents'), 2)} MiB y PostgreSQL {shown(paired_extra_median('postgresql', 'rss_mb_per_1000_corpus_documents'), 2)} MiB.",
-        "En este indicador PostgreSQL mantiene menos RSS residente, pero consume más CPU y presenta más latencia y spill. La combinación es compatible con un intercambio entre memoria residente y trabajo temporal; no prueba que el spill explique por sí solo la diferencia. La normalización de RSS divide el pico entre el tamaño del corpus y no equivale a memoria asignada a cada documento.",
+        "Para que M3 no se reduzca al perfil base, la siguiente tabla resume Q1 en A/B/C. `CPU s/1k` proviene del CSV auxiliar y se normaliza por documentos procesados; `RSS pico` es la mediana del máximo RSS guardado en el CSV principal. La última columna conserva el denominador real del campo auxiliar.",
+        "",
+        "| Perfil | Motor | Filas con telemetría | CPU s/1k procesados | RSS pico mediano (MiB) | RSS MiB/1k órdenes del corpus |",
+        "|---|---|---:|---:|---:|---:|",
+    ]
+    for profile in PROFILE_SLUGS.values():
+        for engine in ("mongodb", "postgresql"):
+            erows = q1_extra(profile, engine)
+            if not erows:
+                continue
+            lines.append(f"| {profile} | {engine} | {len(erows)} | {shown(resource_median(profile, engine, 'cpu_seconds_per_1000_documents'), 4)} | {shown(rss_median(profile, engine), 2)} | {shown(resource_median(profile, engine, 'rss_mb_per_1000_corpus_documents'), 3)} |")
+    lines += [
+        "",
+        "El campo RSS normalizado divide el pico entre el tamaño fijo del corpus (500,000 órdenes), no entre el trabajo completado en esa fila. Por eso se conserva también RSS pico y no se presenta la normalización como una medición distinta de la guardada. A y B tienen seis observaciones PostgreSQL válidas por los errores en C=50; C tiene cinco por el error en C=10 y los OOM en C=50.",
         "",
         "## 7. Recomendaciones técnicas para despliegues documentales en la nube",
         "",
